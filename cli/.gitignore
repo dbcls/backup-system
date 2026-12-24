@@ -1,0 +1,22 @@
+# Go build output
+/zuke
+/zuke-*
+/dist/
+/build/
+*.exe
+*.test
+*.out
+
+# Go modules
+vendor/
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
