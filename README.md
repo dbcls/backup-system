@@ -40,6 +40,7 @@ Zuke は、BSI (DDBJ と DBCLS) のサービスのデータを、外部の保存
 | [docs/layout.md](docs/layout.md) | `zuke` が保存先に何を置き、どの決まりで書き換えるかを知りたいとき。`zuke` を使わずに戻すときにも読む |
 | [docs/config.md](docs/config.md) | 実行の設定に何を書くかを知りたいとき |
 | [docs/server.md](docs/server.md) | Zuke server のスタック、ログインと権限、管理者が登録するもの、`zuke` から受け取るもの、状態の判定と通知を知りたいとき |
+| [docs/api.md](docs/api.md) | `zuke` が Zuke server に送る、scan の結果と、実行の開始と結果の形を知りたいとき |
 | [docs/screens.md](docs/screens.md) | Zuke server にどの画面があり、何を表示するかを知りたいとき |
 | [docs/development.md](docs/development.md) | 手元で lint とテストを実行したいとき |
 

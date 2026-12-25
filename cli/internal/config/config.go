@@ -45,6 +45,10 @@ type Config struct {
 	Server   Server
 	Before   []Command
 	Policies []Policy
+	// ServerCopy is the configuration file as zuke sends it to the Zuke
+	// server: without the token, and with null for the value of each
+	// environment variable of a command.
+	ServerCopy json.RawMessage
 }
 
 // Service identifies the service that owns the data.
@@ -161,58 +165,92 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
+// The raw types have the fields of the configuration file. Parse decodes
+// the file into them, and serverCopy encodes them again, so a field that the
+// file does not have is not in the copy.
 type rawConfig struct {
-	Service  *rawService  `json:"service"`
-	Server   *rawServer   `json:"server"`
-	Before   []rawCommand `json:"before"`
-	Policies []rawPolicy  `json:"policies"`
+	Service  *rawService  `json:"service,omitempty"`
+	Server   *rawServer   `json:"server,omitempty"`
+	Before   []rawCommand `json:"before,omitempty"`
+	Policies []rawPolicy  `json:"policies,omitempty"`
 }
 
 type rawService struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label,omitempty"`
 }
 
 type rawServer struct {
-	URL   string `json:"url"`
-	Token string `json:"token"`
+	URL   string `json:"url,omitempty"`
+	Token string `json:"token,omitempty"`
 }
 
 type rawCommand struct {
-	Command []string          `json:"command"`
-	Cwd     string            `json:"cwd"`
-	Env     map[string]string `json:"env"`
-	Timeout string            `json:"timeout"`
+	Command []string `json:"command,omitempty"`
+	Cwd     string   `json:"cwd,omitempty"`
+	Env     rawEnv   `json:"env,omitempty"`
+	Timeout string   `json:"timeout,omitempty"`
+}
+
+// rawEnv has the environment variables of a command. The values can be
+// secrets, so the encoded form has the names only.
+type rawEnv map[string]string
+
+// MarshalJSON writes null for each value.
+func (e rawEnv) MarshalJSON() ([]byte, error) {
+	names := make(map[string]any, len(e))
+	for name := range e {
+		names[name] = nil
+	}
+
+	return json.Marshal(names)
 }
 
 type rawPolicy struct {
-	Name          string          `json:"name"`
-	Every         string          `json:"every"`
-	KeepSnapshots int             `json:"keep_snapshots"`
-	Sources       []rawSource     `json:"sources"`
-	Before        []rawCommand    `json:"before"`
-	Destination   *rawDestination `json:"destination"`
-	MaxRemoved    string          `json:"max_removed"`
-	LockFile      string          `json:"lock_file"`
+	Name          string          `json:"name,omitempty"`
+	Every         string          `json:"every,omitempty"`
+	KeepSnapshots int             `json:"keep_snapshots,omitempty"`
+	Sources       []rawSource     `json:"sources,omitempty"`
+	Before        []rawCommand    `json:"before,omitempty"`
+	Destination   *rawDestination `json:"destination,omitempty"`
+	MaxRemoved    string          `json:"max_removed,omitempty"`
+	LockFile      string          `json:"lock_file,omitempty"`
 }
 
 type rawSource struct {
-	Name    string   `json:"name"`
-	Path    string   `json:"path"`
-	Exclude []string `json:"exclude"`
+	Name    string   `json:"name,omitempty"`
+	Path    string   `json:"path,omitempty"`
+	Exclude []string `json:"exclude,omitempty"`
 }
 
 type rawDestination struct {
-	Name            string `json:"name"`
-	Type            string `json:"type"`
-	Endpoint        string `json:"endpoint"`
-	Bucket          string `json:"bucket"`
-	Prefix          string `json:"prefix"`
-	Region          string `json:"region"`
-	StorageClass    string `json:"storage_class"`
-	CredentialsFile string `json:"credentials_file"`
-	Host            string `json:"host"`
-	Path            string `json:"path"`
+	Name            string `json:"name,omitempty"`
+	Type            string `json:"type,omitempty"`
+	Endpoint        string `json:"endpoint,omitempty"`
+	Bucket          string `json:"bucket,omitempty"`
+	Prefix          string `json:"prefix,omitempty"`
+	Region          string `json:"region,omitempty"`
+	StorageClass    string `json:"storage_class,omitempty"`
+	CredentialsFile string `json:"credentials_file,omitempty"`
+	Host            string `json:"host,omitempty"`
+	Path            string `json:"path,omitempty"`
+}
+
+// serverCopy returns the configuration file without its secrets.
+func serverCopy(raw *rawConfig) (json.RawMessage, error) {
+	public := *raw
+	if raw.Server != nil {
+		public.Server = &rawServer{URL: raw.Server.URL}
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	// A path can have a character that the HTML escape changes.
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(&public); err != nil {
+		return nil, fmt.Errorf("encode the copy for the Zuke server: %w", err)
+	}
+
+	return bytes.TrimSpace(buf.Bytes()), nil
 }
 
 // Parse validates the content of a configuration file.
@@ -269,6 +307,9 @@ func Parse(data []byte, dir string) (*Config, error) {
 		seen[p.Name] = i
 		cfg.Policies = append(cfg.Policies, *p)
 	}
+	if cfg.ServerCopy, err = serverCopy(&raw); err != nil {
+		return nil, err
+	}
 
 	return cfg, nil
 }
@@ -277,7 +318,7 @@ func checkServer(s *rawServer) error {
 	if s.URL == "" {
 		return nil
 	}
-	if err := checkHTTPURL(s.URL); err != nil {
+	if err := CheckServerURL(s.URL); err != nil {
 		return fmt.Errorf("server.url: %w", err)
 	}
 	if s.Token == "" {
@@ -285,6 +326,12 @@ func checkServer(s *rawServer) error {
 	}
 
 	return nil
+}
+
+// CheckServerURL returns an error when raw is not an address that zuke can
+// use for the Zuke server.
+func CheckServerURL(raw string) error {
+	return checkHTTPURL(raw)
 }
 
 func checkHTTPURL(raw string) error {

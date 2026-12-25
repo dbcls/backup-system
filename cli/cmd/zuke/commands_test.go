@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -98,6 +99,8 @@ func (c *cli) zuke(args ...string) (code int, stdout, stderr string) {
 
 			return c.clock
 		},
+		// A test does not wait for the next attempt to reach the Zuke server.
+		wait: func(context.Context, time.Duration) error { return nil },
 	}
 	if len(args) > 0 && c.env["ZUKE_CONFIG"] == "" {
 		args = append([]string{args[0], "--config", c.config}, args[1:]...)

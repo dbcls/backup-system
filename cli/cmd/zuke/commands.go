@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/dbcls/backup-system/cli/internal/backup"
 	"github.com/dbcls/backup-system/cli/internal/config"
@@ -29,7 +30,26 @@ type invocation struct {
 	flags  *flag.FlagSet
 	config *config.Config
 	policy *config.Policy
-	dest   destination.Destination
+	// dest is the destination after open returned it.
+	dest destination.Destination
+}
+
+// open opens the destination of the policy. The subcommand closes it at its
+// end.
+func (inv *invocation) open(ctx context.Context) (destination.Destination, error) {
+	dest, err := openDestination(ctx, inv.policy)
+	if err != nil {
+		return nil, err
+	}
+	inv.dest = dest
+
+	return dest, nil
+}
+
+func (inv *invocation) close() {
+	if closer, ok := inv.dest.(io.Closer); ok {
+		_ = closer.Close()
+	}
 }
 
 // command parses the arguments of a subcommand, runs it, and returns the
@@ -71,14 +91,9 @@ func (a *app) command(name string, args []string, define func(fs *flag.FlagSet) 
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	dest, err := openDestination(ctx, policy)
-	if err != nil {
-		return fail(err)
-	}
-	if closer, ok := dest.(io.Closer); ok {
-		defer func() { _ = closer.Close() }()
-	}
-	code, err := body(ctx, &invocation{flags: fs, config: cfg, policy: policy, dest: dest})
+	inv := &invocation{flags: fs, config: cfg, policy: policy}
+	defer inv.close()
+	code, err := body(ctx, inv)
 	if err != nil {
 		return fail(err)
 	}
@@ -123,44 +138,68 @@ func (a *app) runPolicy(fs *flag.FlagSet) func(context.Context, *invocation) (in
 			return 0, err
 		}
 		now := a.now()
-		opts := backup.Options{
-			Service:     inv.config.Service,
-			Policy:      inv.policy,
-			Destination: inv.dest,
-			Now:         now,
-			DryRun:      *dryRun,
-			Version:     version,
-			Log:         a.stderr,
-		}
+		var res *backup.Result
 		if *dryRun {
-			opts.List = a.stdout
+			var err error
+			if res, err = a.copy(ctx, inv, now, true); err != nil {
+				return 0, err
+			}
+			a.reportRun(res, true)
 		} else {
+			rep := a.newReporter(inv, now)
 			lock, err := lockfile.Acquire(inv.policy.LockFile)
 			if errors.Is(err, lockfile.ErrLocked) {
 				fmt.Fprintf(a.stderr, "zuke run: another run of the policy %q is working: this run copies nothing\n", inv.policy.Name)
+				rep.skipped(ctx)
 
 				return exitOK, nil
 			}
 			if err != nil {
-				return 0, err
+				return 0, rep.failed(ctx, err)
 			}
 			defer func() { _ = lock.Release() }()
-			commands := slices.Concat(inv.config.Before, inv.policy.Before)
-			if err := hook.Run(ctx, commands, a.stdout, a.stderr); err != nil {
-				return 0, fmt.Errorf("%w: zuke copies nothing", err)
+			rep.started(ctx)
+			if res, err = a.copy(ctx, inv, now, false); err != nil {
+				return 0, rep.failed(ctx, err)
 			}
+			// The run prints its numbers before it waits for the Zuke server.
+			a.reportRun(res, false)
+			rep.finished(ctx, res)
 		}
-		res, err := backup.Run(ctx, opts)
-		if err != nil {
-			return 0, err
-		}
-		a.reportRun(res, *dryRun)
 		if res.Partial() {
 			return exitPartial, nil
 		}
 
 		return exitOK, nil
 	}
+}
+
+// copy opens the destination, runs the commands before the copy, and
+// performs the run. A dry run runs no command.
+func (a *app) copy(ctx context.Context, inv *invocation, now time.Time, dryRun bool) (*backup.Result, error) {
+	dest, err := inv.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	opts := backup.Options{
+		Service:     inv.config.Service,
+		Policy:      inv.policy,
+		Destination: dest,
+		Now:         now,
+		DryRun:      dryRun,
+		Version:     version,
+		Log:         a.stderr,
+	}
+	if dryRun {
+		opts.List = a.stdout
+	} else {
+		commands := slices.Concat(inv.config.Before, inv.policy.Before)
+		if err := hook.Run(ctx, commands, a.stdout, a.stderr); err != nil {
+			return nil, fmt.Errorf("%w: zuke copies nothing", err)
+		}
+	}
+
+	return backup.Run(ctx, opts)
 }
 
 func (a *app) reportRun(res *backup.Result, dryRun bool) {
@@ -192,14 +231,18 @@ func (a *app) snapshots(fs *flag.FlagSet) func(context.Context, *invocation) (in
 		if err := noArguments(fs); err != nil {
 			return 0, err
 		}
-		times, err := layout.Snapshots(ctx, inv.dest)
+		dest, err := inv.open(ctx)
+		if err != nil {
+			return 0, err
+		}
+		times, err := layout.Snapshots(ctx, dest)
 		if err != nil {
 			return 0, err
 		}
 		for _, t := range times {
 			fmt.Fprintln(a.stdout, snapshot.FormatTime(t))
 		}
-		inProgress, err := layout.InProgress(ctx, inv.dest)
+		inProgress, err := layout.InProgress(ctx, dest)
 		if err != nil {
 			return 0, err
 		}
@@ -219,13 +262,17 @@ func (a *app) restore(fs *flag.FlagSet) func(context.Context, *invocation) (int,
 		if *to == "" {
 			return 0, errors.New("--to <directory> is required")
 		}
-		opts := restore.Options{Destination: inv.dest, Target: *to, Paths: fs.Args(), Log: a.stderr}
+		opts := restore.Options{Target: *to, Paths: fs.Args(), Log: a.stderr}
 		if *snapshotTime != "" {
 			t, err := snapshot.ParseTime(*snapshotTime)
 			if err != nil {
 				return 0, fmt.Errorf("--snapshot: %w", err)
 			}
 			opts.Time = t
+		}
+		var err error
+		if opts.Destination, err = inv.open(ctx); err != nil {
+			return 0, err
 		}
 		res, err := restore.Run(ctx, opts)
 		if err != nil {
@@ -261,13 +308,17 @@ func (a *app) verify(fs *flag.FlagSet) func(context.Context, *invocation) (int, 
 		if err := noArguments(fs); err != nil {
 			return 0, err
 		}
-		opts := verify.Options{Destination: inv.dest, Log: a.stderr}
+		opts := verify.Options{Log: a.stderr}
 		if *sample != "" {
 			percent, err := verify.ParsePercent(*sample)
 			if err != nil {
 				return 0, fmt.Errorf("--sample: %w", err)
 			}
 			opts.Sample = func() bool { return rand.IntN(100) < percent } //nolint:gosec // The choice of files needs no secret.
+		}
+		var err error
+		if opts.Destination, err = inv.open(ctx); err != nil {
+			return 0, err
 		}
 		res, err := verify.Run(ctx, opts)
 		if err != nil {

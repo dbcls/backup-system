@@ -529,3 +529,111 @@ func TestFind_NoCandidate_ReturnsError(t *testing.T) {
 		t.Fatalf("Find = %q, want an error", got)
 	}
 }
+
+func TestParse_FullConfig_ServerCopyIsTheFileWithoutItsSecrets(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Parse([]byte(fullConfig), "/etc/zuke")
+	if err != nil {
+		t.Fatalf("Parse returned an error: %v", err)
+	}
+
+	var got any
+	if err := json.Unmarshal(cfg.ServerCopy, &got); err != nil {
+		t.Fatalf("ServerCopy is not JSON: %v", err)
+	}
+	want := base(t)
+	delete(want["server"].(map[string]any), "token")
+	command := policy(want, 1)["before"].([]any)[0].(map[string]any)
+	command["env"] = map[string]any{"A": nil}
+	if !reflect.DeepEqual(got, any(want)) {
+		t.Errorf("ServerCopy is\n%s\nwant the file without server.token and with null for each value of env", cfg.ServerCopy)
+	}
+}
+
+func TestParse_FirstConfig_ServerCopyHasOnlyTheFieldsOfTheFile(t *testing.T) {
+	t.Parallel()
+	data := `{"server": {"token": "secret", "url": "https://zuke.example.org"}, "service": {"label": "<A & B>", "id": "id-1"}}`
+	cfg, err := config.Parse([]byte(data), "/etc/zuke")
+	if err != nil {
+		t.Fatalf("Parse returned an error: %v", err)
+	}
+
+	want := `{"service":{"id":"id-1","label":"<A & B>"},"server":{"url":"https://zuke.example.org"}}`
+	if string(cfg.ServerCopy) != want {
+		t.Errorf("ServerCopy is\n%s\nwant\n%s", cfg.ServerCopy, want)
+	}
+}
+
+func TestParse_NoServer_ServerCopyHasNoServer(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Parse([]byte(`{"service": {"id": "id-1", "label": "L"}}`), "/etc/zuke")
+	if err != nil {
+		t.Fatalf("Parse returned an error: %v", err)
+	}
+
+	if want := `{"service":{"id":"id-1","label":"L"}}`; string(cfg.ServerCopy) != want {
+		t.Errorf("ServerCopy is %s, want %s", cfg.ServerCopy, want)
+	}
+}
+
+// TestParse_Property_ServerCopyHasNoSecret puts random secrets in every
+// field that can have one, and checks that the copy has none of them.
+func TestParse_Property_ServerCopyHasNoSecret(t *testing.T) {
+	t.Parallel()
+	rapid.Check(t, func(rt *rapid.T) {
+		// A secret starts with a text that no other value of the test
+		// configuration has.
+		secret := func(label string) string {
+			return "SECRET-" + rapid.StringMatching(`[A-Za-z0-9+/=<>&"\\]{1,20}`).Draw(rt, label)
+		}
+		names := rapid.SliceOfNDistinct(rapid.StringMatching(`[A-Z][A-Z0-9_]{0,10}`), 0, 4, rapid.ID).Draw(rt, "names")
+		env := map[string]any{}
+		for _, name := range names {
+			env[name] = secret("value of " + name)
+		}
+		m := map[string]any{}
+		if err := json.Unmarshal([]byte(fullConfig), &m); err != nil {
+			rt.Fatalf("%v", err)
+		}
+		m["server"].(map[string]any)["token"] = secret("token")
+		m["before"].([]any)[0].(map[string]any)["env"] = env
+		policy(m, 0)["before"] = []any{map[string]any{"command": []any{"/bin/true"}, "env": env}}
+		policy(m, 1)["before"].([]any)[0].(map[string]any)["env"] = env
+		data, err := json.Marshal(m)
+		if err != nil {
+			rt.Fatalf("%v", err)
+		}
+
+		cfg, err := config.Parse(data, "/etc/zuke")
+		if err != nil {
+			rt.Fatalf("Parse returned an error: %v", err)
+		}
+
+		if strings.Contains(string(cfg.ServerCopy), "SECRET-") {
+			rt.Fatalf("ServerCopy has a secret: %s", cfg.ServerCopy)
+		}
+		var got struct {
+			Before   []struct{ Env map[string]any }
+			Policies []struct {
+				Before []struct{ Env map[string]any }
+			}
+		}
+		if err := json.Unmarshal(cfg.ServerCopy, &got); err != nil {
+			rt.Fatalf("ServerCopy is not JSON: %v", err)
+		}
+		for _, e := range []map[string]any{got.Before[0].Env, got.Policies[0].Before[0].Env, got.Policies[1].Before[0].Env} {
+			if len(e) != len(names) {
+				rt.Fatalf("the copy has the environment %v, want the names %q", e, names)
+			}
+			for _, name := range names {
+				if value, ok := e[name]; !ok || value != nil {
+					rt.Fatalf("the copy has %v for the variable %q, want null", value, name)
+				}
+			}
+		}
+		// zuke still gets the values.
+		if len(names) > 0 && cfg.Before[0].Env[names[0]] != env[names[0]] {
+			rt.Fatalf("the parsed command has the environment %v", cfg.Before[0].Env)
+		}
+	})
+}

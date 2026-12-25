@@ -8,6 +8,7 @@ import (
 	"iter"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -162,6 +163,46 @@ func (e *env) listing(t treetest.T) string {
 	}
 
 	return b.String()
+}
+
+// checkCounts compares the numbers of a result about the history and the
+// snapshots with the list of the destination after the run.
+func (e *env) checkCounts(t treetest.T, res *backup.Result) {
+	t.Helper()
+	if res.FinishErr != nil {
+		t.Fatalf("the run did not finish its work after the snapshot: %v", res.FinishErr)
+	}
+	// own is the directory of the history of this run.
+	own := layout.HistoryName(res.Time, "")
+	var files, bytes, ownFiles, ownBytes int64
+	for obj, err := range e.dest.List(context.Background(), layout.HistoryDir) {
+		if err != nil {
+			t.Fatalf("List returned an error: %v", err)
+		}
+		files++
+		bytes += obj.Size
+		if strings.HasPrefix(obj.Name, own) {
+			ownFiles++
+			ownBytes += obj.Size
+		}
+	}
+	if res.HistoryFiles != files || res.HistoryBytes != bytes {
+		t.Fatalf("the result counts %d files and %d bytes in the history, and the destination has %d files and %d bytes\nlog:\n%s",
+			res.HistoryFiles, res.HistoryBytes, files, bytes, e.log.String())
+	}
+	times, err := layout.Snapshots(context.Background(), e.dest)
+	if err != nil {
+		t.Fatalf("Snapshots returned an error: %v", err)
+	}
+	if !slices.Equal(res.Snapshots, times) {
+		t.Fatalf("the result has the snapshots %v, and the destination has %v", res.Snapshots, times)
+	}
+	// The run removes its own history when its snapshot is the oldest one
+	// that it keeps.
+	if len(times) > 1 && (res.HistoryAddedFiles != ownFiles || res.HistoryAddedBytes != ownBytes) {
+		t.Fatalf("the result counts %d files and %d bytes that the run kept in the history, and %s has %d files and %d bytes\nlog:\n%s",
+			res.HistoryAddedFiles, res.HistoryAddedBytes, own, ownFiles, ownBytes, e.log.String())
+	}
 }
 
 func (e *env) names(t treetest.T) []string {

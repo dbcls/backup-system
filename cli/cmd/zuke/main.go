@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,7 @@ const usage = `zuke: backup CLI.
 Usage: zuke <subcommand> [arguments]
 
 Subcommands:
+  scan       measure the directories under a directory for the Zuke server
   run        copy the directories of a policy to the destination
   snapshots  list the snapshots of a policy
   restore    restore the files of a snapshot to a directory
@@ -24,6 +26,17 @@ Arguments of run, snapshots, restore, and verify:
   --config <path>    configuration file
                      (default: $ZUKE_CONFIG, then ./zuke.json)
   --policy <name>    policy of the configuration file
+
+Arguments of scan:
+  <directory>        directory to measure
+  --depth <n>        send the directories of n levels only (default: all)
+  --config <path>    configuration file that has the address and the token
+                     of the Zuke server (default: $ZUKE_CONFIG, then
+                     ./zuke.json)
+  --server <url> --token <token>
+                     address and token of the Zuke server, in place of a
+                     configuration file
+  --output <file>    write the result to a file and send nothing
 
 Arguments of run:
   --dry-run          list the changes and keep the destination
@@ -62,6 +75,9 @@ type app struct {
 	stderr io.Writer
 	getenv func(string) string
 	now    func() time.Time
+	// wait waits between two attempts to reach the Zuke server. A nil wait
+	// means the clock of the host.
+	wait func(ctx context.Context, d time.Duration) error
 }
 
 func (a *app) run(args []string) int {
@@ -79,6 +95,8 @@ func (a *app) run(args []string) int {
 		return exitOK
 	case "version":
 		return writeVersion(a.stdout, a.stderr, subArgs, runtime.Version())
+	case "scan":
+		return a.scan(subArgs)
 	case "run":
 		return a.command(sub, subArgs, a.runPolicy)
 	case "snapshots":

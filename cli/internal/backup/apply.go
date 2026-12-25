@@ -52,7 +52,7 @@ func (r *runner) apply(ctx context.Context, work, planPath string) error {
 			return nil
 		}
 
-		return r.remove(ctx, item.Stored)
+		return r.remove(ctx, item)
 	})
 	if err != nil {
 		return err
@@ -68,10 +68,13 @@ func (r *runner) apply(ctx context.Context, work, planPath string) error {
 
 // remove moves the content of a file that is not in the sources to the
 // history.
-func (r *runner) remove(ctx context.Context, stored string) error {
+func (r *runner) remove(ctx context.Context, item *planItem) error {
+	stored := item.Stored
 	err := r.d.Move(ctx, layout.CurrentName(stored), layout.HistoryName(r.time, stored))
 	switch {
 	case err == nil:
+		r.keptInHistory(item)
+
 		return nil
 	case errors.Is(err, destination.ErrNotExist):
 		r.result.MissingAtDestination++
@@ -379,6 +382,8 @@ func (r *runner) copyToHistory(ctx context.Context, item *planItem, stored strin
 	err := r.d.Copy(ctx, layout.CurrentName(stored), layout.HistoryName(r.time, stored))
 	switch {
 	case err == nil:
+		r.keptInHistory(item)
+
 		return nil, nil
 	case errors.Is(err, destination.ErrNotExist):
 		r.result.MissingAtDestination++
@@ -392,6 +397,12 @@ func (r *runner) copyToHistory(ctx context.Context, item *planItem, stored strin
 	default:
 		return &item.Entry, err
 	}
+}
+
+// keptInHistory counts the content that the run put in the history.
+func (r *runner) keptInHistory(item *planItem) {
+	r.result.HistoryAddedFiles++
+	r.result.HistoryAddedBytes += item.OldSize
 }
 
 // keepOld returns the entry for a file that the run could not send.

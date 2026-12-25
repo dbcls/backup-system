@@ -12,7 +12,7 @@
 
 1. Zuke server が、サービスを登録したときに、最初の実行の設定を出力する。最初の実行の設定には、サービスの `id` と `label`、Zuke server のアドレスと token だけが書いてある。
 2. 担当者が、ホストに `zuke` の binary と、最初の実行の設定を置く。
-3. 担当者が、ホストで `zuke scan <directory>` を実行する。`zuke scan` は、directory ごとの大きさと、1 日に変わる量を Zuke server に送る ([cli.md](cli.md) の「`zuke scan`」)。
+3. 担当者が、ホストで `zuke scan <directory>` を実行する。`zuke scan` は、directory ごとの大きさと、直近に更新されたファイルの大きさを Zuke server に送る ([cli.md](cli.md) の「`zuke scan`」)。
 4. 担当者が、Zuke server のポリシーを調整する画面で、directory ごとにポリシーを選ぶ。保存先の容量と費用の見積もりを見ながら、写す directory、写す間隔、残す snapshot の数、保存先を調整する。
 5. Zuke server が、調整した内容から、実行の設定と crontab の行を出力する。担当者が、ホストの実行の設定を置き換え、管理者から受け取った保存先の鍵を、実行の設定に書いてある path のファイルに書く。
 6. 担当者が、ポリシーごとに `zuke run --policy <name> --dry-run` で、写すファイルの量を確かめる。
@@ -23,7 +23,7 @@
 
 1. cron が、crontab の行の時刻に `zuke run --policy <name>` を起動する。cron の 1 回の起動が、1 回の backup である。
 2. `zuke` が、コピーの前のコマンドを実行し、ポリシーの directory を保存先に写し、古い時点の内容を消す。
-3. `zuke` が、結果と、実行の設定の写しを Zuke server に送る。
+3. `zuke` が、始めに開始を、終わりに結果と実行の設定の写しを、Zuke server に送る。
 4. Zuke server が、失敗と、結果が届かないことを判定して、通知先に通知する。
 5. 実行が失敗したときは、その時点は戻せる時点にならない。次の起動は普通の 1 回の実行で、成功すれば、その時点が戻せる時点になる。前の実行が置き終えたファイルは、送り直さない。失敗が続くときは、担当者が原因を調べる。
 

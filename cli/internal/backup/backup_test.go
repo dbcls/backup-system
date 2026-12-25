@@ -971,13 +971,21 @@ func TestPrune_ExtraRuns_KeepsSnapshotsInsideThePeriod(t *testing.T) {
 	put(layout.HistoryName(now.Add(-30*time.Hour), "data/b"))
 
 	// The policy keeps 2 snapshots of 1 day each: the period is 48 hours.
-	removed, err := backup.Prune(ctx, e.dest, now, 24*time.Hour, 2)
+	pruned, err := backup.Prune(ctx, e.dest, now, 24*time.Hour, 2)
 	if err != nil {
 		t.Fatalf("Prune returned an error: %v", err)
 	}
 	wantRemoved := []time.Time{now.Add(-72 * time.Hour), now.Add(-48 * time.Hour)}
-	if !slices.Equal(removed, wantRemoved) {
-		t.Errorf("Prune removed %v, want %v", removed, wantRemoved)
+	if !slices.Equal(pruned.Removed, wantRemoved) {
+		t.Errorf("Prune removed %v, want %v", pruned.Removed, wantRemoved)
+	}
+	wantKept := []time.Time{now.Add(-47 * time.Hour), now.Add(-24 * time.Hour), now.Add(-12 * time.Hour), now}
+	if !slices.Equal(pruned.Kept, wantKept) {
+		t.Errorf("Prune kept %v, want %v", pruned.Kept, wantKept)
+	}
+	// Each file of the history has one byte.
+	if pruned.HistoryFiles != 4 || pruned.HistoryBytes != 4 {
+		t.Errorf("Prune counted %d files and %d bytes in the history, want 4 and 4", pruned.HistoryFiles, pruned.HistoryBytes)
 	}
 	var want []string
 	for _, off := range []time.Duration{-30 * time.Hour, -24 * time.Hour, -12 * time.Hour, 0} {
@@ -996,9 +1004,12 @@ func TestPrune_ExtraRuns_KeepsSnapshotsInsideThePeriod(t *testing.T) {
 	}
 
 	// A second call removes nothing.
-	removed, err = backup.Prune(ctx, e.dest, now, 24*time.Hour, 2)
-	if err != nil || len(removed) != 0 {
-		t.Errorf("the second Prune returned %v, %v", removed, err)
+	again, err := backup.Prune(ctx, e.dest, now, 24*time.Hour, 2)
+	if err != nil || len(again.Removed) != 0 {
+		t.Errorf("the second Prune returned %v, %v", again.Removed, err)
+	}
+	if !slices.Equal(again.Kept, wantKept) || again.HistoryFiles != 4 || again.HistoryBytes != 4 {
+		t.Errorf("the second Prune reported %+v", again)
 	}
 	if got := e.names(t); !slices.Equal(got, want) {
 		t.Fatalf("the second Prune changed the destination to %q", got)
@@ -1014,10 +1025,10 @@ func TestPrune_NoSnapshots_RemovesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	removed, err := backup.Prune(ctx, e.dest, time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC), time.Hour, 1)
+	pruned, err := backup.Prune(ctx, e.dest, time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC), time.Hour, 1)
 
-	if err != nil || len(removed) != 0 {
-		t.Fatalf("Prune returned %v, %v", removed, err)
+	if err != nil || len(pruned.Removed) != 0 || len(pruned.Kept) != 0 {
+		t.Fatalf("Prune returned %+v, %v", pruned, err)
 	}
 	if got := e.names(t); !slices.Equal(got, []string{name}) {
 		t.Fatalf("Prune changed the destination to %q", got)
@@ -1103,4 +1114,91 @@ func TestRun_SourceIsSymbolicLink_CopiesTheDirectoryOfTheLink(t *testing.T) {
 	if !strings.Contains(e.content(t, layout.ReadmeName), "data  <-  "+link) {
 		t.Error("README.txt does not show the path of the configuration file")
 	}
+}
+
+func TestRun_ChangedAndRemovedFiles_CountsTheHistoryAndTheSnapshots(t *testing.T) {
+	t.Parallel()
+	eachKind(t, func(t *testing.T, newEnv func(t *testing.T) *env) {
+		e := newEnv(t)
+		e.policy.KeepSnapshots = 2
+		e.policy.Every = time.Second
+		e.write(t, "changed", "333", t0)
+		e.write(t, "removed", "55555", t0)
+		e.write(t, "kept", "7777777", t0)
+
+		first := e.run(t)
+		if first.HistoryAddedFiles != 0 || first.HistoryAddedBytes != 0 || first.HistoryFiles != 0 || first.HistoryBytes != 0 {
+			t.Errorf("the first run counts a history: %+v", first)
+		}
+		if !slices.Equal(first.Snapshots, []time.Time{first.Time}) {
+			t.Errorf("the first run has the snapshots %v", first.Snapshots)
+		}
+
+		e.write(t, "changed", "a longer content", t0.Add(time.Hour))
+		e.remove(t, "removed")
+		second := e.run(t)
+		if second.HistoryAddedFiles != 2 || second.HistoryAddedBytes != 8 {
+			t.Errorf("the second run kept %d files and %d bytes in the history, want 2 and 8", second.HistoryAddedFiles, second.HistoryAddedBytes)
+		}
+		if second.HistoryFiles != 2 || second.HistoryBytes != 8 {
+			t.Errorf("the second run counts %d files and %d bytes in the history, want 2 and 8", second.HistoryFiles, second.HistoryBytes)
+		}
+		if !slices.Equal(second.Snapshots, []time.Time{first.Time, second.Time}) {
+			t.Errorf("the second run has the snapshots %v", second.Snapshots)
+		}
+		e.checkCounts(t, second)
+
+		// The third run removes the first snapshot and the history that only
+		// the first snapshot needs.
+		e.write(t, "kept", "x", t0.Add(2*time.Hour))
+		third := e.run(t)
+		if third.HistoryAddedFiles != 1 || third.HistoryAddedBytes != 7 {
+			t.Errorf("the third run kept %d files and %d bytes in the history, want 1 and 7", third.HistoryAddedFiles, third.HistoryAddedBytes)
+		}
+		if third.HistoryFiles != 1 || third.HistoryBytes != 7 {
+			t.Errorf("the third run counts %d files and %d bytes in the history, want 1 and 7", third.HistoryFiles, third.HistoryBytes)
+		}
+		if !slices.Equal(third.Snapshots, []time.Time{second.Time, third.Time}) {
+			t.Errorf("the third run has the snapshots %v", third.Snapshots)
+		}
+		e.checkCounts(t, third)
+	})
+}
+
+func TestRun_AfterStoppedRun_CountsTheSizeThatTheDestinationHas(t *testing.T) {
+	t.Parallel()
+	eachKind(t, func(t *testing.T, newEnv func(t *testing.T) *env) {
+		e := newEnv(t)
+		e.write(t, "a", "333", t0)
+		e.write(t, "z", "1", t0)
+		e.run(t)
+
+		// The run that stops replaces "a" with 10 bytes and then stops, so
+		// the previous snapshot does not describe the file at the
+		// destination.
+		e.write(t, "a", "0123456789", t0.Add(time.Hour))
+		e.write(t, "z", "22", t0.Add(time.Hour))
+		// The calls of the run are: in-progress, README.txt, the copy of "a"
+		// to the history, and the new content of "a".
+		if _, err := e.runWith(&stopping{inner: e.dest, budget: 4}, nil); !errors.Is(err, errStopped) {
+			t.Fatalf("the run returned %v, want the error of the stopped destination", err)
+		}
+
+		e.write(t, "a", "a third content of 29 bytes!!", t0.Add(2*time.Hour))
+		res := e.run(t)
+
+		if !res.AfterStoppedRun {
+			t.Fatal("the run did not find the run that stopped")
+		}
+		// The run keeps the 10 bytes of "a" and the 1 byte of "z".
+		if res.HistoryAddedFiles != 2 || res.HistoryAddedBytes != 11 {
+			t.Errorf("the run kept %d files and %d bytes in the history, want 2 and 11\nlog:\n%s",
+				res.HistoryAddedFiles, res.HistoryAddedBytes, e.log.String())
+		}
+		// The history also has the 3 bytes that the stopped run kept.
+		if res.HistoryFiles != 3 || res.HistoryBytes != 14 {
+			t.Errorf("the run counts %d files and %d bytes in the history, want 3 and 14", res.HistoryFiles, res.HistoryBytes)
+		}
+		e.checkCounts(t, res)
+	})
 }

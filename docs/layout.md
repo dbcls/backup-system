@@ -118,7 +118,7 @@ snapshot は、JSON Lines (1 行が 1 つの JSON の object) を gzip で圧縮
 
 - `zuke run` は、毎回、写す元を最初から調べ、保存先に無いファイルと、保存先と違うファイルだけを送る。止まった実行が置き終えたファイルは保存先にあるので、送り直さない。数日かかる初回の実行が止まっても、送り終えた分は無駄にならない。
 - 起動した実行は、新しい時刻の実行である。成功すれば、新しい時刻の snapshot を置く。止まった実行の時刻の snapshot は作らない。
-- 普通の実行と違うのは 1 つだけである。`in-progress` が残っているときは、`current/` の一覧を取って、保存先に実際にあるファイルを調べる。止まった実行が `current/` を変えていて、前回の snapshot だけでは保存先の状態が分からないためである。`in-progress` が残っていない実行では、保存先の一覧を取らない。
+- 普通の実行と違うのは 1 つだけである。`in-progress` が残っているときは、`current/` の一覧を取って、保存先に実際にあるファイルを調べる。止まった実行が `current/` を変えていて、前回の snapshot だけでは保存先の状態が分からないためである。`in-progress` が残っていない実行では、`current/` の一覧を取らない。
 - 一覧のファイルの大きさと mtime が、写す元のファイルと同じなら、送り直さない。前回の snapshot に digest が無いファイルは、写す元を読んで digest を計算する。一覧にあって、写す元に無いファイルは、消えたファイルとして `history/<time>/` に移す。
 - ssh で届く保存先では、一覧の mtime を、秒の単位で比べる。
 - S3 の一覧は、`zuke` が付けた mtime を返さず、S3 の server が object を受け取った時刻を返す。`zuke run` は、一番新しい snapshot より前に受け取った object を、前回の snapshot のとおりとして扱う。一番新しい snapshot より後に受け取った object は、止まった実行が置いた object なので、object ごとの request で mtime を読む。`current/` の全ての object の mtime を読まないのは、object の数だけ request が増えるためである。S3 の server の間で時計がずれていても、止まった実行が置いた object を見落とさないように、一番新しい snapshot の前の 30 分に受け取った object の mtime も読む。
@@ -140,7 +140,7 @@ snapshot は、JSON Lines (1 行が 1 つの JSON の object) を gzip で圧縮
 - `zuke` は、新しいほうから `keep_snapshots` 個の snapshot と、`every` × `keep_snapshots` の期間より新しい snapshot を残し、他の snapshot を消す。数だけで消さないのは、担当者が手で余分に実行したときに、古い時点が予定より早く消えないようにするためである。
 - `zuke` は、残す snapshot のうち一番古いものの時刻以前の `history/<time>/` を、directory ごと消す。
 - `current/` は消さない。
-- `zuke run` は、snapshot を置いて `in-progress` を消した後に、古い時点を消す。
+- `zuke run` は、snapshot を置いて `in-progress` を消した後に、古い時点を消す。消した後に、`history/` の一覧を取って、残ったファイルの数と大きさを数え、Zuke server に送る結果に入れる。
 
 ## 引き換えにしたもの
 

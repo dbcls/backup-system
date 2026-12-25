@@ -17,12 +17,14 @@ import (
 	"github.com/dbcls/backup-system/cli/internal/verify"
 )
 
-// TestRun_Property_EachKeptSnapshotRestoresItsState checks three properties
+// TestRun_Property_EachKeptSnapshotRestoresItsState checks four properties
 // with random trees, random changes, and runs that stop at a random call:
 //
 //   - a restored snapshot is the same as the source at the time of the run;
 //   - a run that stops does not damage the older snapshots;
-//   - the removal of old snapshots does not damage the kept snapshots.
+//   - the removal of old snapshots does not damage the kept snapshots;
+//   - the numbers of a result about the history and the snapshots are the
+//     numbers of the list of the destination.
 func TestRun_Property_EachKeptSnapshotRestoresItsState(t *testing.T) {
 	t.Parallel()
 	eachKind(t, testEachKeptSnapshotRestoresItsState)
@@ -99,6 +101,7 @@ func testEachKeptSnapshotRestoresItsState(t *testing.T, newEnv func(t *testing.T
 				}
 				record(rt, res.Time)
 				check(rt, true)
+				e.checkCounts(rt, res)
 
 				// The destination has exactly the files of the snapshot.
 				v, err := verify.Run(context.Background(), verify.Options{Destination: e.dest, Sample: func() bool { return true }, Log: &e.log})

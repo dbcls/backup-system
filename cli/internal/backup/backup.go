@@ -71,9 +71,21 @@ type Result struct {
 	// MissingAtDestination counts the files of the previous snapshot that
 	// the destination did not have.
 	MissingAtDestination int64
+	// HistoryAddedFiles and HistoryAddedBytes count the content that the run
+	// kept in the history: the old content of the changed files, and the
+	// content of the removed files.
+	HistoryAddedFiles int64
+	HistoryAddedBytes int64
 	// RemovedSnapshots has the times of the old snapshots that the run
 	// removed.
 	RemovedSnapshots []time.Time
+	// Snapshots has the times of the snapshots that the destination has
+	// after the run, the oldest first. HistoryFiles and HistoryBytes count
+	// the files of the history after the run. The run sets the three values
+	// only when FinishErr is nil.
+	Snapshots    []time.Time
+	HistoryFiles int64
+	HistoryBytes int64
 	// FinishErr is the error of the work after the run stored the snapshot:
 	// the manifest, the removal of the in-progress file, and the removal of
 	// old snapshots. The snapshot of the run is at the destination when
@@ -209,11 +221,13 @@ func (r *runner) finish(ctx context.Context, manifestPath string) error {
 	if err := r.d.Remove(ctx, layout.InProgressName); err != nil {
 		return err
 	}
-	var err error
-	r.result.RemovedSnapshots, err = Prune(ctx, r.d, r.time, r.opts.Policy.Every, r.opts.Policy.KeepSnapshots)
+	pruned, err := Prune(ctx, r.d, r.time, r.opts.Policy.Every, r.opts.Policy.KeepSnapshots)
+	r.result.RemovedSnapshots = pruned.Removed
 	if err != nil {
 		return fmt.Errorf("remove old snapshots: %w", err)
 	}
+	r.result.Snapshots = pruned.Kept
+	r.result.HistoryFiles, r.result.HistoryBytes = pruned.HistoryFiles, pruned.HistoryBytes
 
 	return nil
 }

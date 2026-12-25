@@ -50,6 +50,9 @@ type planItem struct {
 	Old *snapshot.Entry
 	// Stored is the stored path of an actRemove item.
 	Stored string
+	// OldSize is the size of the content that the destination has before
+	// the run. The run counts it when it keeps the content in the history.
+	OldSize int64
 }
 
 // planWriter writes the plan to a working file.
@@ -131,6 +134,22 @@ type oldItem struct {
 // source.
 func (o *oldItem) sameMTime(t time.Time) bool {
 	return !o.mtime.IsZero() && t.Truncate(o.precision).Equal(o.mtime)
+}
+
+// destSize returns the size of the content at the destination. The list of
+// the destination has the size after a run that stopped. Without a list, the
+// previous snapshot describes the destination.
+func (o *oldItem) destSize() int64 {
+	switch {
+	case o == nil || !o.inDest:
+		return 0
+	case o.listed:
+		return o.size
+	case o.prev != nil:
+		return o.prev.Size
+	default:
+		return 0
+	}
 }
 
 // oldEntry returns the entry of the content at the destination, or nil when
@@ -382,7 +401,7 @@ func (p *planner) walked(e *snapshot.Entry, stored string, readErr error, old *o
 	if e.Type != snapshot.TypeFile {
 		if inDest {
 			// A file became a directory or another type.
-			if err := p.remove(stored); err != nil {
+			if err := p.remove(old); err != nil {
 				return err
 			}
 		}
@@ -402,17 +421,17 @@ func (p *planner) walked(e *snapshot.Entry, stored string, readErr error, old *o
 		p.r.result.Changed++
 		p.r.listf("changed  %12d  %s", e.Size, stored)
 
-		return p.out.write(&planItem{Action: actReplace, Entry: *e, Old: oldEntry})
+		return p.out.write(&planItem{Action: actReplace, Entry: *e, Old: oldEntry, OldSize: old.destSize()})
 	case inDest && old.size == e.Size && old.sameMTime(e.MTime):
 		// A run that stopped sent the file.
 		p.r.result.Unchanged++
 
-		return p.out.write(&planItem{Action: actDigest, Entry: *e})
+		return p.out.write(&planItem{Action: actDigest, Entry: *e, OldSize: old.destSize()})
 	case inDest:
 		p.r.result.Changed++
 		p.r.listf("changed  %12d  %s", e.Size, stored)
 
-		return p.out.write(&planItem{Action: actReplace, Entry: *e})
+		return p.out.write(&planItem{Action: actReplace, Entry: *e, OldSize: old.destSize()})
 	default:
 		p.r.result.New++
 		p.r.listf("new      %12d  %s", e.Size, stored)
@@ -439,7 +458,7 @@ func (p *planner) walkedUnreadable(e *snapshot.Entry, stored string, readErr err
 	}
 	if old != nil && old.inDest {
 		if e.Type != snapshot.TypeFile {
-			if err := p.remove(stored); err != nil {
+			if err := p.remove(old); err != nil {
 				return err
 			}
 		} else {
@@ -457,7 +476,7 @@ func (p *planner) walkedUnreadable(e *snapshot.Entry, stored string, readErr err
 func (p *planner) gone(old *oldItem) error {
 	if !p.underUnreadable(old.stored) {
 		if old.inDest {
-			return p.remove(old.stored)
+			return p.remove(old)
 		}
 
 		return nil
@@ -483,11 +502,12 @@ func (p *planner) gone(old *oldItem) error {
 	return p.out.write(&planItem{Action: actRecord, Entry: prev, Carried: true})
 }
 
-func (p *planner) remove(stored string) error {
+// remove plans the move of the content at the destination to the history.
+func (p *planner) remove(old *oldItem) error {
 	p.r.result.Removed++
-	p.r.listf("removed                %s", stored)
+	p.r.listf("removed                %s", old.stored)
 
-	return p.out.write(&planItem{Action: actRemove, Stored: stored})
+	return p.out.write(&planItem{Action: actRemove, Stored: old.stored, OldSize: old.destSize()})
 }
 
 // underUnreadable reports whether a directory above the stored path is a
