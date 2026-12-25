@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dbcls/backup-system/cli/internal/config"
@@ -91,9 +92,8 @@ type runner struct {
 	d      destination.Destination
 	time   time.Time
 	result *Result
-	// roots maps the name of a source to its directory after the symbolic
-	// links.
-	roots map[string]string
+	// roots maps the name of a source to its open directory.
+	roots map[string]*os.Root
 	// destFiles counts the files that the destination has before the run.
 	destFiles int64
 	log       io.Writer
@@ -120,7 +120,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		d:      opts.Destination,
 		time:   opts.Now.UTC().Truncate(time.Second),
 		result: &Result{},
-		roots:  map[string]string{},
+		roots:  map[string]*os.Root{},
 		log:    opts.Log,
 		list:   opts.List,
 	}
@@ -162,8 +162,17 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		for _, root := range r.roots {
+			_ = root.Close()
+		}
+	}()
 	for _, s := range sources {
-		r.roots[s.Name] = s.Path
+		root, err := os.OpenRoot(s.Path)
+		if err != nil {
+			return nil, fmt.Errorf("source %q: %w", s.Name, err)
+		}
+		r.roots[s.Name] = root
 	}
 
 	planPath := filepath.Join(work, "plan")
@@ -233,16 +242,43 @@ func (r *runner) makePlan(ctx context.Context, planPath string, sources []source
 	return r.plan(ctx, planPath, sources, old)
 }
 
-// osPath returns the path of the host for the path of an entry.
-func (r *runner) osPath(entryPath string) (string, error) {
+// errReplaced means that the path of a file is another file or a symbolic
+// link after the walk.
+var errReplaced = errors.New("another file or a symbolic link replaced the file after zuke listed it")
+
+// open opens the file of an entry for reading.
+//
+// open resolves the path inside the open directory of the source. Another
+// process can replace a directory of the path with a symbolic link after the
+// walk. The run then must not read a file outside the source and store it at
+// the destination.
+func (r *runner) open(entryPath string) (*os.File, error) {
 	name, rel, _ := strings.Cut(entryPath, "/")
 	root, ok := r.roots[name]
-	if !ok {
-		return "", errors.New("the path is in no source")
+	if !ok || rel == "" {
+		return nil, errors.New("the path is not a file of a source")
 	}
-	if rel == "" {
-		return root, nil
+	rel = filepath.FromSlash(rel)
+	// O_NONBLOCK keeps the open from waiting when a FIFO replaced the file.
+	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	// The open follows a symbolic link that stays inside the source. The file
+	// must be the file that has the name, not the target of a link.
+	opened, err := f.Stat()
+	if err == nil {
+		var named os.FileInfo
+		named, err = root.Lstat(rel)
+		if err == nil && !os.SameFile(opened, named) {
+			err = errReplaced
+		}
+	}
+	if err != nil {
+		_ = f.Close()
+
+		return nil, err
 	}
 
-	return root + string(filepath.Separator) + filepath.FromSlash(rel), nil
+	return f, nil
 }

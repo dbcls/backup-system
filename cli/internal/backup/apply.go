@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/dbcls/backup-system/cli/internal/destination"
 	"github.com/dbcls/backup-system/cli/internal/layout"
@@ -243,12 +242,7 @@ func (r *runner) transfer(ctx context.Context, item *planItem) (snapshot.Entry, 
 	e := item.Entry
 	stored := e.StoredPath()
 	name := layout.CurrentName(stored)
-	osPath, err := r.osPath(e.Path)
-	if err != nil {
-		return r.keepOld(item, snapshot.ProblemUnreadable, err)
-	}
-	// O_NONBLOCK keeps the open from waiting when a FIFO replaced the file.
-	f, err := os.OpenFile(osPath, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := r.open(e.Path)
 	if err != nil {
 		return r.keepOld(item, snapshot.ProblemUnreadable, err)
 	}

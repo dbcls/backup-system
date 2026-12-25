@@ -517,6 +517,88 @@ func TestRun_HardLinksUnderUnreadableDirectory_KeepsGroupsSeparate(t *testing.T)
 	}
 }
 
+func TestRun_PathBecomesSymbolicLinkAfterWalk_DoesNotStoreTheTargetOfTheLink(t *testing.T) {
+	t.Parallel()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("content outside the source"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tests := map[string]func(e *env) error{
+		// A directory of the path becomes a link to a directory outside.
+		"dir/secret": func(e *env) error {
+			if err := os.Rename(filepath.Join(e.src, "dir"), filepath.Join(e.src, "dir-moved")); err != nil {
+				return err
+			}
+
+			return os.Symlink(outside, filepath.Join(e.src, "dir"))
+		},
+		// The same with a relative link.
+		"rel/secret": func(e *env) error {
+			if err := os.Rename(filepath.Join(e.src, "rel"), filepath.Join(e.src, "rel-moved")); err != nil {
+				return err
+			}
+			target, err := filepath.Rel(e.src, outside)
+			if err != nil {
+				return err
+			}
+
+			return os.Symlink(target, filepath.Join(e.src, "rel"))
+		},
+		// The file becomes a link to a file outside.
+		"file": func(e *env) error {
+			if err := os.Remove(filepath.Join(e.src, "file")); err != nil {
+				return err
+			}
+
+			return os.Symlink(filepath.Join(outside, "secret"), filepath.Join(e.src, "file"))
+		},
+		// The file becomes a link to another file of the source.
+		"inside": func(e *env) error {
+			if err := os.Remove(filepath.Join(e.src, "inside")); err != nil {
+				return err
+			}
+
+			return os.Symlink("0-first", filepath.Join(e.src, "inside"))
+		},
+	}
+	for victim, replace := range tests {
+		e := newEnv(t)
+		e.write(t, "0-first", "the run sends this file first", t0)
+		e.write(t, victim, "content at the time of the walk", t0)
+		e.write(t, "z-last", "the run continues", t0)
+		// The hook runs after the walk and before the run opens the victim.
+		var hookErr error
+		d := &hooked{Destination: e.dest, beforePut: func(name string) {
+			if name == "current/data/0-first" {
+				hookErr = replace(e)
+			}
+		}}
+
+		res, err := e.runWith(d, nil)
+
+		if err != nil || hookErr != nil {
+			t.Fatalf("%s: Run returned %v, the replacement returned %v", victim, err, hookErr)
+		}
+		if res.Unreadable != 1 || !res.Partial() || res.Files != 2 {
+			t.Errorf("%s: the result is %+v\nlog:\n%s", victim, res, e.log.String())
+		}
+		for _, name := range e.names(t) {
+			if !strings.HasPrefix(name, "current/") {
+				continue
+			}
+			if got := e.content(t, name); strings.Contains(got, "outside") || name == "current/data/"+victim {
+				t.Errorf("%s: the destination has %q with %q", victim, name, got)
+			}
+		}
+		if got := e.entries(t, res.Time)["data/"+victim]; got.Problem != snapshot.ProblemUnreadable || got.SHA256 != "" {
+			t.Errorf("%s: the entry is %+v", victim, got)
+		}
+		if got := e.content(t, "current/data/z-last"); got != "the run continues" {
+			t.Errorf("%s: the run did not continue: %q", victim, got)
+		}
+	}
+}
+
 func TestRun_FileChangesDuringFirstRead_ReadsAgain(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
