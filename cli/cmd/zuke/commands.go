@@ -69,13 +69,15 @@ func (a *app) command(name string, args []string, define func(fs *flag.FlagSet) 
 
 		return fail(fmt.Errorf("the configuration file has no policy %q (it has: %s)", *policyName, strings.Join(names, ", ")))
 	}
-	dest, err := openDestination(policy)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	dest, err := openDestination(ctx, policy)
 	if err != nil {
 		return fail(err)
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	if closer, ok := dest.(io.Closer); ok {
+		defer func() { _ = closer.Close() }()
+	}
 	code, err := body(ctx, &invocation{flags: fs, config: cfg, policy: policy, dest: dest})
 	if err != nil {
 		return fail(err)
@@ -84,12 +86,24 @@ func (a *app) command(name string, args []string, define func(fs *flag.FlagSet) 
 	return code
 }
 
-func openDestination(p *config.Policy) (destination.Destination, error) {
-	switch p.Destination.Type {
+func openDestination(ctx context.Context, p *config.Policy) (destination.Destination, error) {
+	d := p.Destination
+	switch d.Type {
+	case config.TypeS3:
+		return destination.NewS3(destination.S3Config{
+			Endpoint:        d.Endpoint,
+			Region:          d.Region,
+			Bucket:          d.Bucket,
+			Place:           d.Prefix,
+			StorageClass:    d.StorageClass,
+			CredentialsFile: d.CredentialsFile,
+		}, p.Name)
+	case config.TypeRemote:
+		return destination.NewRemote(ctx, d.Host, d.Path, p.Name)
 	case config.TypeLocal:
-		return destination.NewLocal(p.Destination.Path, p.Name)
+		return destination.NewLocal(d.Path, p.Name)
 	default:
-		return nil, fmt.Errorf("this zuke cannot use a destination of the type %q", p.Destination.Type)
+		return nil, fmt.Errorf("this zuke cannot use a destination of the type %q", d.Type)
 	}
 }
 

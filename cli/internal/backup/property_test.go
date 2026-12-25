@@ -25,6 +25,10 @@ import (
 //   - the removal of old snapshots does not damage the kept snapshots.
 func TestRun_Property_EachKeptSnapshotRestoresItsState(t *testing.T) {
 	t.Parallel()
+	eachKind(t, testEachKeptSnapshotRestoresItsState)
+}
+
+func testEachKeptSnapshotRestoresItsState(t *testing.T, newEnv func(t *testing.T) *env) {
 	rapid.Check(t, func(rt *rapid.T) {
 		e := newEnv(t)
 		e.policy.KeepSnapshots = rapid.IntRange(1, 3).Draw(rt, "keep_snapshots")

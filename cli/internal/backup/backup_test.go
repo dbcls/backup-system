@@ -117,6 +117,10 @@ func TestRun_NoChange_SendsNothing(t *testing.T) {
 
 func TestRun_ChangedAndRemovedFiles_KeepsOldContentInHistory(t *testing.T) {
 	t.Parallel()
+	eachKind(t, testChangedAndRemovedFilesKeepsOldContentInHistory)
+}
+
+func testChangedAndRemovedFilesKeepsOldContentInHistory(t *testing.T, newEnv func(t *testing.T) *env) {
 	e := newEnv(t)
 	e.write(t, "changed.txt", "old content", t0)
 	e.write(t, "same-size.txt", "aaaa", t0)
@@ -748,6 +752,10 @@ func TestRun_DestinationMissesFile_ReportsAndStoresNewContent(t *testing.T) {
 
 func TestRun_AfterStoppedRun_SendsOnlyMissingFilesAndKeepsOldSnapshot(t *testing.T) {
 	t.Parallel()
+	eachKind(t, testAfterStoppedRunSendsOnlyMissingFiles)
+}
+
+func testAfterStoppedRunSendsOnlyMissingFiles(t *testing.T, newEnv func(t *testing.T) *env) {
 	names := []string{"a", "b", "c", "d", "e", "f"}
 	// A budget of 0 stops before the run changes the destination. A budget
 	// of 2 stops after in-progress and README.txt.
@@ -832,6 +840,10 @@ func mustSnapshots(t *testing.T, e *env) []time.Time {
 
 func TestRun_StoppedFirstRun_NextRunSendsTheRest(t *testing.T) {
 	t.Parallel()
+	eachKind(t, testStoppedFirstRunNextRunSendsTheRest)
+}
+
+func testStoppedFirstRunNextRunSendsTheRest(t *testing.T, newEnv func(t *testing.T) *env) {
 	e := newEnv(t)
 	for _, name := range []string{"a", "b", "c", "d"} {
 		e.write(t, name, "content of "+name, t0)
@@ -857,6 +869,10 @@ func TestRun_StoppedFirstRun_NextRunSendsTheRest(t *testing.T) {
 
 func TestRun_StoppedRunAddedFilesThatAreGoneNow_CountsRemovedAgainstTheDestination(t *testing.T) {
 	t.Parallel()
+	eachKind(t, testStoppedRunAddedFilesThatAreGoneNow)
+}
+
+func testStoppedRunAddedFilesThatAreGoneNow(t *testing.T, newEnv func(t *testing.T) *env) {
 	e := newEnv(t)
 	e.write(t, "kept", "kept", t0)
 	first := e.run(t)
@@ -896,6 +912,10 @@ func TestRun_StoppedRunAddedFilesThatAreGoneNow_CountsRemovedAgainstTheDestinati
 
 func TestRun_KeepSnapshots_RemovesOldSnapshotsAndTheirHistory(t *testing.T) {
 	t.Parallel()
+	eachKind(t, testKeepSnapshotsRemovesOldSnapshotsAndTheirHistory)
+}
+
+func testKeepSnapshotsRemovesOldSnapshotsAndTheirHistory(t *testing.T, newEnv func(t *testing.T) *env) {
 	e := newEnv(t)
 	e.policy.KeepSnapshots = 2
 	e.policy.Every = time.Minute

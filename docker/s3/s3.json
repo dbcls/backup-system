@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "zuke-dev",
+      "credentials": [
+        { "accessKey": "zuke-dev", "secretKey": "zuke-dev-secret" }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

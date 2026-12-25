@@ -98,12 +98,20 @@ func (l *Local) Put(ctx context.Context, name string, r io.Reader, opts PutOptio
 			_ = os.Remove(temp)
 		}
 	}()
-	if _, err := io.Copy(f, &contextReader{ctx: ctx, r: r}); err != nil {
+	written, err := io.Copy(f, &contextReader{ctx: ctx, r: r})
+	if err != nil {
 		return fmt.Errorf("put %q: %w", name, err)
 	}
 	// The content must be on the disk before the file has the name.
 	if err := f.Sync(); err != nil {
 		return fmt.Errorf("put %q: %w", name, err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("put %q: %w", name, err)
+	}
+	if info.Size() != written {
+		return fmt.Errorf("put %q: the file has %d bytes after zuke wrote %d bytes", name, info.Size(), written)
 	}
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("put %q: %w", name, err)

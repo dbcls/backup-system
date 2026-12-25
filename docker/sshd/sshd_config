@@ -1,0 +1,9 @@
+PasswordAuthentication no
+PermitRootLogin no
+AllowUsers zuke
+# The tests open many connections at the same time.
+MaxStartups 200
+MaxSessions 200
+# A second SFTP server that cannot make a hard link, so that the tests can
+# reach the code that copies a file by reading and writing it.
+Subsystem sftp-no-hardlink /usr/lib/openssh/sftp-server -P hardlink

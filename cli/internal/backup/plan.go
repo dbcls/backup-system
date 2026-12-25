@@ -118,9 +118,19 @@ type oldItem struct {
 	// the destination.
 	known bool
 	// listed, size, and mtime describe the file in a list of the destination.
+	// mtime is zero when the list does not have the time of the file.
 	listed bool
 	size   int64
 	mtime  time.Time
+	// precision is the unit of mtime.
+	precision time.Duration
+}
+
+// sameMTime reports whether the list of the destination has the time t for
+// the file. The destination can store a time in a larger unit than the
+// source.
+func (o *oldItem) sameMTime(t time.Time) bool {
+	return !o.mtime.IsZero() && t.Truncate(o.precision).Equal(o.mtime)
 }
 
 // oldEntry returns the entry of the content at the destination, or nil when
@@ -147,6 +157,12 @@ type oldState struct {
 	listStop func()
 	listObj  *destination.Object
 	listDone bool
+	// precision is the unit of the times in the list.
+	precision time.Duration
+	// untouched is the time before which the destination stored only files
+	// of the previous snapshot. It is zero when the list has the time of
+	// every file.
+	untouched time.Time
 
 	// destFiles counts the files that the destination has before the run.
 	destFiles int64
@@ -155,7 +171,7 @@ type oldState struct {
 // newOldState returns the state. prev can be nil. list is nil after a normal
 // run.
 func newOldState(prev *snapshot.Reader, list iter.Seq2[destination.Object, error]) *oldState {
-	s := &oldState{prev: prev, prevDone: prev == nil, listDone: list == nil}
+	s := &oldState{prev: prev, prevDone: prev == nil, listDone: list == nil, precision: time.Nanosecond}
 	if list != nil {
 		s.listNext, s.listStop = iter.Pull2(list)
 	}
@@ -236,24 +252,29 @@ func (s *oldState) merge() (*oldItem, error) {
 		s.prevEntry = nil
 	case s.prevEntry == nil || listStored < prevStored:
 		item.stored = listStored
-		item.setListed(s.listObj)
+		s.setListed(item, s.listObj)
 		s.listObj = nil
 	default:
 		item.stored, item.prev = prevStored, s.prevEntry
-		item.setListed(s.listObj)
+		s.setListed(item, s.listObj)
 		// The previous snapshot describes the file only when the file at the
-		// destination still has the size and the time of the snapshot.
+		// destination still has the size and the time of the snapshot. A
+		// destination without the time in its list tells when it stored the
+		// file: a run that stopped did not send a file that the destination
+		// stored before the previous snapshot.
+		untouched := item.mtime.IsZero() && !s.listObj.Stored.IsZero() && s.listObj.Stored.Before(s.untouched)
 		item.known = hasContent(item.prev) && item.prev.Size == item.size &&
-			!item.mtime.IsZero() && item.prev.MTime.Equal(item.mtime)
+			(item.sameMTime(item.prev.MTime) || untouched)
 		s.prevEntry, s.listObj = nil, nil
 	}
 
 	return item, nil
 }
 
-func (o *oldItem) setListed(obj *destination.Object) {
+func (s *oldState) setListed(o *oldItem, obj *destination.Object) {
 	o.inDest, o.listed = true, true
 	o.size = obj.Size
+	o.precision = s.precision
 	if !obj.MTime.IsZero() {
 		o.mtime = snapshot.NormalizeMTime(obj.MTime)
 	}
@@ -382,7 +403,7 @@ func (p *planner) walked(e *snapshot.Entry, stored string, readErr error, old *o
 		p.r.listf("changed  %12d  %s", e.Size, stored)
 
 		return p.out.write(&planItem{Action: actReplace, Entry: *e, Old: oldEntry})
-	case inDest && old.size == e.Size && !old.mtime.IsZero() && old.mtime.Equal(e.MTime):
+	case inDest && old.size == e.Size && old.sameMTime(e.MTime):
 		// A run that stopped sent the file.
 		p.r.result.Unchanged++
 

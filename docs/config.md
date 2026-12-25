@@ -123,7 +123,7 @@
 |---|---|---|
 | `name` | 全て | 管理者が Zuke server に登録した保存先の名前。Zuke server は、結果と一覧に、保存先の名前を表示する |
 | `type` | 全て | `s3` (S3 互換のオブジェクトストレージ)、`remote` (ssh で届く別のホストのパス)、`local` (ホストに mount されたパス) のどれか |
-| `endpoint`、`bucket`、`prefix` | `s3` | S3 の接続先と、サービスの置き場 |
+| `endpoint`、`bucket`、`prefix` | `s3` | S3 の接続先と、サービスの置き場。`endpoint` は、`https://<host>` か `https://<host>:<port>` の形で書く。`prefix` は省略できる |
 | `region`、`storage_class` | `s3` | 省略できる。storage class は、管理者が保存先を登録するときに決める |
 | `credentials_file` | `s3` | S3 の鍵を書いたファイルの path |
 | `host`、`path` | `remote` | ssh の接続先 (ssh の設定のファイルに書いた名前) と、サービスの置き場の directory |
@@ -173,7 +173,7 @@
 - `zuke` は、Zuke server に実行の設定の写しを送るときに、token を取り除く。
 - 保存先の鍵は、実行の設定には書かず、別のファイルに書く。実行の設定には、ファイルの path だけを書く。担当者は、管理者から受け取った鍵を、実行の設定に書いてある path のファイルに、所有者だけが読める権限で置く。
 - Zuke server は、保存先の鍵を保存しない。鍵は、管理者が保存先の側で発行して、担当者に渡す。
-- S3 の鍵のファイルは、AWS の credentials のファイルと同じ形式で書く。`zuke` が無くても、同じファイルを他の S3 の client に渡して使える。
+- S3 の鍵のファイルは、AWS の credentials のファイルと同じ形式で書く。`zuke` が無くても、同じファイルを他の S3 の client に渡して使える。`zuke` は、profile `default` の鍵を使う。ホストの環境変数で、別の profile に変わらないようにするためである。
 
 token で出来るのは、そのサービスの scan の結果と実行の結果を Zuke server に送ることだけである。保存先のデータには届かない。
 

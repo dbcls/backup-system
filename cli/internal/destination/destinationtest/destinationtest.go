@@ -23,6 +23,9 @@ type Options struct {
 	New func(t *testing.T) destination.Destination
 	// ReportsMTime tells whether List returns the time that Put received.
 	ReportsMTime bool
+	// StoredMTime returns the time that List returns for a time that Put
+	// received. A nil StoredMTime means the same time.
+	StoredMTime func(time.Time) time.Time
 	// TooLongName is a valid name that is longer than the limit of the
 	// destination. Run does not test the limit when TooLongName is empty.
 	TooLongName string
@@ -55,6 +58,16 @@ func Run(t *testing.T, opts Options) {
 			test(t, opts)
 		})
 	}
+}
+
+// sameMTime reports whether List returned the time that the destination
+// stores for the time want.
+func (o Options) sameMTime(got, want time.Time) bool {
+	if o.StoredMTime != nil {
+		want = o.StoredMTime(want)
+	}
+
+	return got.Equal(want)
 }
 
 type fataler interface {
@@ -321,7 +334,7 @@ func testListMTime(t *testing.T, opts Options) {
 		}
 	}
 	for _, obj := range list(t, d, "current") {
-		if !obj.MTime.Equal(times[obj.Name]) {
+		if !opts.sameMTime(obj.MTime, times[obj.Name]) {
 			t.Errorf("List returned the time %v for %q, want %v", obj.MTime, obj.Name, times[obj.Name])
 		}
 	}
@@ -330,7 +343,7 @@ func testListMTime(t *testing.T, opts Options) {
 		t.Fatalf("Move returned an error: %v", err)
 	}
 	moved := list(t, d, "history")
-	if len(moved) != 1 || !moved[0].MTime.Equal(times["current/nanoseconds"]) {
+	if len(moved) != 1 || !opts.sameMTime(moved[0].MTime, times["current/nanoseconds"]) {
 		t.Fatalf("List after Move returned %+v, want the time of the source file", moved)
 	}
 }
@@ -362,7 +375,7 @@ func testCopy(t *testing.T, opts Options) {
 		if got := get(t, d, obj.Name); got != "old content of a" {
 			t.Errorf("%q has %q, want the content of the source", obj.Name, got)
 		}
-		if opts.ReportsMTime && !obj.MTime.Equal(mtime) {
+		if opts.ReportsMTime && !opts.sameMTime(obj.MTime, mtime) {
 			t.Errorf("%q has the time %v, want the time of the source %v", obj.Name, obj.MTime, mtime)
 		}
 	}
@@ -769,7 +782,7 @@ func testPropertyModel(t *testing.T, opts Options) {
 					if obj.Size != int64(len(f.content)) {
 						rt.Fatalf("List returned the size %d for %q, want %d", obj.Size, obj.Name, len(f.content))
 					}
-					if opts.ReportsMTime && !obj.MTime.Equal(f.mtime) {
+					if opts.ReportsMTime && !opts.sameMTime(obj.MTime, f.mtime) {
 						rt.Fatalf("List returned the time %v for %q, want %v", obj.MTime, obj.Name, f.mtime)
 					}
 				}

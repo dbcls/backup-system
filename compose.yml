@@ -7,6 +7,62 @@ services:
       - ./cli:/src
       - go_build_cache:/root/.cache/go-build
       - go_modules:/go/pkg/mod
+      - ./docker/s3/credentials:/etc/zuke-dev/s3.credentials:ro
+      - ssh_client:/root/.ssh:ro
+    # The tests of the s3 and remote destinations use the two services below.
+    environment:
+      ZUKE_TEST_S3_ENDPOINT: http://s3:8333
+      ZUKE_TEST_S3_BUCKET: zuke-dev
+      ZUKE_TEST_S3_CREDENTIALS_FILE: /etc/zuke-dev/s3.credentials
+      ZUKE_TEST_REMOTE_HOST: zuke-dev-sshd
+      ZUKE_TEST_REMOTE_PATH: /home/zuke/place
+    depends_on:
+      s3:
+        condition: service_healthy
+      sshd:
+        condition: service_healthy
+    init: true
+
+  # An S3 server for the tests of the s3 destination. Only the S3 API listens
+  # beyond the loopback of the container.
+  s3:
+    image: docker.io/chrislusf/seaweedfs:4.59
+    command:
+      - server
+      - -dir=/data
+      - -filer
+      - -s3
+      - -s3.config=/etc/seaweedfs/s3.json
+      - -master.telemetry=false
+      - -ip=127.0.0.1
+      - -ip.bind=127.0.0.1
+      - -s3.ip.bind=0.0.0.0
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+    volumes:
+      - s3_data:/data
+      - ./docker/s3/s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8333/status"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    init: true
+
+  # An SSH server for the tests of the remote destination. The entrypoint
+  # writes the key and the ssh configuration of the client to ssh_client.
+  sshd:
+    build:
+      context: ./docker/sshd
+    volumes:
+      - ssh_client:/client
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /client/config && test -n \"$$(ssh-keyscan -T 2 127.0.0.1 2>/dev/null)\""]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
     init: true
 
   server:
@@ -23,4 +79,6 @@ services:
 volumes:
   go_build_cache: {}
   go_modules: {}
+  s3_data: {}
+  ssh_client: {}
   server_node_modules: {}

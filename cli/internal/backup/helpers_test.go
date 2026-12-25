@@ -15,6 +15,7 @@ import (
 	"github.com/dbcls/backup-system/cli/internal/backup"
 	"github.com/dbcls/backup-system/cli/internal/config"
 	"github.com/dbcls/backup-system/cli/internal/destination"
+	"github.com/dbcls/backup-system/cli/internal/destination/destinationtest"
 	"github.com/dbcls/backup-system/cli/internal/layout"
 	"github.com/dbcls/backup-system/cli/internal/restore"
 	"github.com/dbcls/backup-system/cli/internal/snapshot"
@@ -23,45 +24,69 @@ import (
 
 const sourceName = "data"
 
-// env is one policy with a source directory and a destination in a
-// directory of the host.
+// env is one policy with a source directory and a destination.
 type env struct {
-	src    string
+	src string
+	// place is the directory of the destination of newEnv. It is empty when
+	// the destination is not a directory of the host.
 	place  string
-	dest   *destination.Local
+	dest   destination.Destination
 	policy *config.Policy
 	// clock is the start time of the next run.
 	clock time.Time
 	log   bytes.Buffer
 }
 
+// newEnv returns an env with a destination in a directory of the host.
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	base := t.TempDir()
-	e := &env{
-		src:   filepath.Join(base, "src"),
-		place: filepath.Join(base, "place"),
-		clock: time.Date(2026, 12, 24, 3, 15, 0, 0, time.UTC),
-	}
-	for _, dir := range []string{e.src, e.place} {
-		if err := os.Mkdir(dir, 0o755); err != nil {
+	place := t.TempDir()
+	e := newEnvWith(t, func(name string) destination.Destination {
+		d, err := destination.NewLocal(place, name)
+		if err != nil {
 			t.Fatal(err)
 		}
+
+		return d
+	})
+	e.place = place
+
+	return e
+}
+
+// newEnvWith returns an env with the destination that open returns for the
+// name of the policy.
+func newEnvWith(t *testing.T, open func(policy string) destination.Destination) *env {
+	t.Helper()
+	e := &env{
+		src:   t.TempDir(),
+		clock: time.Date(2026, 12, 24, 3, 15, 0, 0, time.UTC),
 	}
 	e.policy = &config.Policy{
-		Name:          "daily",
+		Name:          destinationtest.PolicyName,
 		Every:         24 * time.Hour,
 		KeepSnapshots: 100,
 		Sources:       []config.Source{{Name: sourceName, Path: e.src}},
 		MaxRemoved:    100,
 	}
-	d, err := destination.NewLocal(e.place, e.policy.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.dest = d
+	e.dest = open(e.policy.Name)
 
 	return e
+}
+
+// eachKind runs the test with an env for each type of destination.
+func eachKind(t *testing.T, test func(t *testing.T, newEnv func(t *testing.T) *env)) {
+	t.Helper()
+	for _, kind := range destinationtest.Kinds() {
+		t.Run(kind.Name, func(t *testing.T) {
+			t.Parallel()
+			test(t, func(t *testing.T) *env {
+				t.Helper()
+
+				return newEnvWith(t, func(string) destination.Destination { return kind.New(t) })
+			})
+		})
+	}
 }
 
 // root returns the directory of the policy at the destination.
@@ -311,4 +336,141 @@ func (h *hooked) Put(ctx context.Context, name string, r io.Reader, opts destina
 	h.beforePut(name)
 
 	return h.Destination.Put(ctx, name, bytes.NewReader(data), opts)
+}
+
+// storedOnly is a destination in a directory of the host whose list has the
+// time when the destination stored a file and not the time from Put, like
+// S3. It counts the requests that read the time of one file.
+type storedOnly struct {
+	*destination.Local
+	// now is the clock of the destination. Each call that stores a file
+	// moves the clock by one hour.
+	now    time.Time
+	stored map[string]time.Time
+	// reads has the names of the files whose time ListMTime read.
+	reads []string
+	// noTime has the names of the files that have no time from Put.
+	noTime map[string]bool
+}
+
+func newStoredOnly(inner *destination.Local) *storedOnly {
+	return &storedOnly{
+		Local:  inner,
+		now:    time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC),
+		stored: map[string]time.Time{},
+	}
+}
+
+func (s *storedOnly) store(name string) {
+	s.now = s.now.Add(time.Hour)
+	s.stored[name] = s.now
+}
+
+func (s *storedOnly) Put(ctx context.Context, name string, r io.Reader, opts destination.PutOptions) error {
+	err := s.Local.Put(ctx, name, r, opts)
+	if err == nil {
+		s.store(name)
+	}
+
+	return err
+}
+
+func (s *storedOnly) Copy(ctx context.Context, src, dst string) error {
+	err := s.Local.Copy(ctx, src, dst)
+	if err == nil {
+		s.store(dst)
+	}
+
+	return err
+}
+
+func (s *storedOnly) Move(ctx context.Context, src, dst string) error {
+	err := s.Local.Move(ctx, src, dst)
+	if err == nil {
+		s.store(dst)
+		if src != dst {
+			delete(s.stored, src)
+		}
+	}
+
+	return err
+}
+
+func (s *storedOnly) List(ctx context.Context, dir string) iter.Seq2[destination.Object, error] {
+	return s.list(ctx, dir, nil)
+}
+
+func (s *storedOnly) ListMTime(ctx context.Context, dir string, since time.Time) iter.Seq2[destination.Object, error] {
+	return s.list(ctx, dir, &since)
+}
+
+func (s *storedOnly) list(ctx context.Context, dir string, since *time.Time) iter.Seq2[destination.Object, error] {
+	return func(yield func(destination.Object, error) bool) {
+		for obj, err := range s.Local.List(ctx, dir) {
+			if err == nil {
+				mtime := obj.MTime
+				obj.MTime = time.Time{}
+				obj.Stored = s.stored[obj.Name]
+				if since != nil && !obj.Stored.Before(*since) {
+					s.reads = append(s.reads, obj.Name)
+					if !s.noTime[obj.Name] {
+						obj.MTime = mtime
+					}
+				}
+			}
+			if !yield(obj, err) {
+				return
+			}
+		}
+	}
+}
+
+// wholeSeconds is a destination in a directory of the host that stores the
+// time from Put in whole seconds, like a destination that ssh reaches.
+type wholeSeconds struct {
+	*destination.Local
+}
+
+func (w *wholeSeconds) MTimePrecision() time.Duration { return time.Second }
+
+func (w *wholeSeconds) List(ctx context.Context, dir string) iter.Seq2[destination.Object, error] {
+	return func(yield func(destination.Object, error) bool) {
+		for obj, err := range w.Local.List(ctx, dir) {
+			obj.MTime = obj.MTime.Truncate(time.Second)
+			if !yield(obj, err) {
+				return
+			}
+		}
+	}
+}
+
+// rereading is a destination that reads the first bytes of the content of
+// each Put, seeks back to the position at the call, and then stores the
+// content. A destination does the same when it sends content again after a
+// lost connection.
+type rereading struct {
+	destination.Destination
+	// notSeekable has the names of the calls whose reader cannot seek.
+	notSeekable []string
+}
+
+func (d *rereading) Put(ctx context.Context, name string, r io.Reader, opts destination.PutOptions) error {
+	seeker, ok := r.(io.Seeker)
+	if !ok {
+		d.notSeekable = append(d.notSeekable, name)
+
+		return d.Destination.Put(ctx, name, r, opts)
+	}
+	start, err := seeker.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return err
+	}
+	if _, err := io.CopyN(io.Discard, r, 3); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if _, err := seeker.Seek(start, io.SeekStart); err != nil {
+		return err
+	}
+
+	return d.Destination.Put(ctx, name, r, opts)
 }

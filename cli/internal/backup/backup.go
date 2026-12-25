@@ -229,17 +229,55 @@ func (r *runner) makePlan(ctx context.Context, planPath string, sources []source
 		defer func() { _ = f.Close() }()
 		prev = f.Reader
 	}
-	var old *oldState
+	old := newOldState(prev, nil)
 	if stopped {
 		// A run that stopped changed the destination, so the previous
 		// snapshot does not describe it.
-		old = newOldState(prev, r.d.List(ctx, layout.CurrentDir))
-	} else {
-		old = newOldState(prev, nil)
+		var err error
+		if old, err = r.oldStateAfterStop(ctx, prev, times); err != nil {
+			return err
+		}
 	}
 	defer old.close()
 
 	return r.plan(ctx, planPath, sources, old)
+}
+
+// storedMargin is the largest difference that zuke expects between the
+// clocks of the servers of one destination. S3 refuses a request when the
+// clock of the client differs from the clock of the server by more than 15
+// minutes, so two servers that accept the requests of one run do not differ
+// by more than 30 minutes.
+const storedMargin = 30 * time.Minute
+
+// oldStateAfterStop returns the state before a run that follows a run that
+// stopped. The state has the list of the latest content at the destination.
+func (r *runner) oldStateAfterStop(ctx context.Context, prev *snapshot.Reader, times []time.Time) (*oldState, error) {
+	reader, ok := r.d.(destination.MTimeReader)
+	if !ok {
+		old := newOldState(prev, r.d.List(ctx, layout.CurrentDir))
+		old.precision = destination.MTimePrecision(r.d)
+
+		return old, nil
+	}
+	// The list of the destination does not have the times of the files, and
+	// one request for each file reads them. The destination stored the files
+	// of a run that stopped after it stored the previous snapshot, so the run
+	// reads the times of those files only.
+	var untouched time.Time
+	if len(times) > 0 {
+		stored, err := layout.SnapshotStored(ctx, r.d, times[len(times)-1])
+		if err != nil {
+			return nil, err
+		}
+		if !stored.IsZero() {
+			untouched = stored.Add(-storedMargin)
+		}
+	}
+	old := newOldState(prev, reader.ListMTime(ctx, layout.CurrentDir, untouched))
+	old.untouched = untouched
+
+	return old, nil
 }
 
 // errReplaced means that the path of a file is another file or a symbolic

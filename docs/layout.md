@@ -25,7 +25,7 @@
 | `manifest-sha256.txt` | `current/` のファイルの digest の一覧である。`sha256sum` コマンドの形式で、path を `current/` から書く。ポリシーの directory で `sha256sum -c manifest-sha256.txt` を実行すると、照合できる |
 | `README.txt` | 配置の意味と、`zuke` を使わずに戻す手順と、サービスの `label` と、`sources[]` の `name` と `path` を、英語で書く。後で復旧する人が、保存先だけを見て理解できるようにするためである。置き場の名前は UUID なので、どのサービスのデータかは `README.txt` で分かる。`zuke run` は、実行のたびに `README.txt` を書き直す |
 | `in-progress` | 保存先を変える前に置き、成功して終わるときに消す。次の実行は、`in-progress` が残っていれば、前の実行が途中で止まったと分かる |
-| `tmp/` | 書いている途中のファイルである。ssh で届く保存先と mount されたパスにだけある。`zuke` は、書き終えたファイルを `tmp/` から `current/` などに移す。`zuke run` は、保存先を変える前に、止まった実行が `tmp/` に残したファイルを消す |
+| `tmp/` | 書いている途中のファイルである。ssh で届く保存先と mount されたパスにだけある。`zuke` は、書き終えたファイルを `tmp/` から `current/` などに移す。`zuke run` は、保存先を変える前に、止まった実行が `tmp/` に残したファイルを消す。S3 では、止まった実行が残した、送っている途中の multipart upload を取り消す |
 
 `<time>` は、実行を始めた時刻で、UTC の `20261224T031500Z` の形で書く。名前の順が、時刻の順になる。
 
@@ -89,7 +89,7 @@ snapshot は、JSON Lines (1 行が 1 つの JSON の object) を gzip で圧縮
 - `zuke run` は、写す元の全体を調べ終えてから、保存先を変える。消えたファイルを全て移し終えてから、新しい中身を置く。directory がファイルに変わったときに、置く名前が空いているようにするためである。
 - `zuke run` は、全てのファイルの処理を終えてから、snapshot を置き、`manifest-sha256.txt` を書き直し、`in-progress` を消す。snapshot がある時点だけが、戻せる時点である。
 - snapshot を置いた後の処理 (`manifest-sha256.txt` の書き直し、`in-progress` の削除、古い時点の削除) に失敗したときは、結果を一部失敗にする。snapshot を置いてあるので、その時点は戻せる。次の実行が、残った処理を行う。
-- 元の mtime を、保存先のファイルにも付ける。S3 では object の metadata に、rclone と同じ名前と形式 (`mtime`、秒の小数) で付ける。`zuke` が無くても、rclone で時刻ごと戻せるようにするためである。ssh で届く保存先と mount されたパスでは、ファイルの mtime として付ける。
+- 元の mtime を、保存先のファイルにも付ける。S3 では object の metadata に、rclone と同じ名前と形式 (`mtime`、秒の小数) で付ける。`zuke` が無くても、rclone で時刻ごと戻せるようにするためである。ssh で届く保存先と mount されたパスでは、ファイルの mtime として付ける。ssh で届く保存先に付けられるのは、秒の単位までである。
 - `sources[]` のどれかの directory に、写すものが 1 つも無いときと、消えるファイルの数が、実行の前に `current/` にあるファイルの数に対して、実行の設定の `max_removed` の割合を超えるときは、保存先を何も変えずに、失敗として終わる。写す元の mount が外れたときに、`current/` の全体を `history/` に移さないようにするためである。
 - 実行を始めた時刻が、保存先にある一番新しい snapshot の時刻より後でないときは、保存先を何も変えずに、失敗として終わる。過去の時点の内容を、`history/<time>/` の時刻の順に探すためである。
 
@@ -120,6 +120,8 @@ snapshot は、JSON Lines (1 行が 1 つの JSON の object) を gzip で圧縮
 - 起動した実行は、新しい時刻の実行である。成功すれば、新しい時刻の snapshot を置く。止まった実行の時刻の snapshot は作らない。
 - 普通の実行と違うのは 1 つだけである。`in-progress` が残っているときは、`current/` の一覧を取って、保存先に実際にあるファイルを調べる。止まった実行が `current/` を変えていて、前回の snapshot だけでは保存先の状態が分からないためである。`in-progress` が残っていない実行では、保存先の一覧を取らない。
 - 一覧のファイルの大きさと mtime が、写す元のファイルと同じなら、送り直さない。前回の snapshot に digest が無いファイルは、写す元を読んで digest を計算する。一覧にあって、写す元に無いファイルは、消えたファイルとして `history/<time>/` に移す。
+- ssh で届く保存先では、一覧の mtime を、秒の単位で比べる。
+- S3 の一覧は、`zuke` が付けた mtime を返さず、S3 の server が object を受け取った時刻を返す。`zuke run` は、一番新しい snapshot より前に受け取った object を、前回の snapshot のとおりとして扱う。一番新しい snapshot より後に受け取った object は、止まった実行が置いた object なので、object ごとの request で mtime を読む。`current/` の全ての object の mtime を読まないのは、object の数だけ request が増えるためである。S3 の server の間で時計がずれていても、止まった実行が置いた object を見落とさないように、一番新しい snapshot の前の 30 分に受け取った object の mtime も読む。
 - 止まった実行が `history/<time>/` に移したファイルは、そのまま残す。過去の時点の内容は、後の `history/` から順に探すので、snapshot を置かなかった実行の `history/` も使える。
 - 送っている途中だったファイルは、保存先に置かれていないので、先頭から送る。
 - 次の起動は、crontab の次の時刻である。待たずにやり直すときは、担当者が手で `zuke run` を実行する。

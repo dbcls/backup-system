@@ -77,6 +77,23 @@ func Snapshots(ctx context.Context, d destination.Destination) ([]time.Time, err
 	return times, nil
 }
 
+// SnapshotStored returns the time when the destination stored the snapshot of
+// the run at t, by the clock of the destination. SnapshotStored returns the
+// zero time when the destination does not report the time.
+func SnapshotStored(ctx context.Context, d destination.Destination, t time.Time) (time.Time, error) {
+	name := SnapshotName(t)
+	for obj, err := range d.List(ctx, SnapshotsDir) {
+		if err != nil {
+			return time.Time{}, fmt.Errorf("list the snapshots: %w", err)
+		}
+		if obj.Name == name {
+			return obj.Stored, nil
+		}
+	}
+
+	return time.Time{}, fmt.Errorf("%s: %w", name, destination.ErrNotExist)
+}
+
 // InProgress reports whether the destination has the file that a run puts
 // before it changes the destination and removes after it stores the snapshot.
 func InProgress(ctx context.Context, d destination.Destination) (bool, error) {

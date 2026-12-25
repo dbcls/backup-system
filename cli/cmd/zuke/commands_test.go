@@ -352,18 +352,37 @@ func TestCommands_ConfigurationFile_ComesFromFlagOrEnvironment(t *testing.T) {
 	}
 }
 
-func TestCommands_DestinationTypeWithoutSupport_Exits1(t *testing.T) {
+func TestCommands_DestinationThatZukeCannotOpen_Exits1(t *testing.T) {
 	t.Parallel()
-	c := newCLI(t)
-	c.write("a", "a")
-	c.writeConfig(func(_, policy map[string]any) {
-		policy["destination"] = map[string]any{"name": "remote", "type": "remote", "host": "backup-host", "path": "/data/zuke/x"}
-	})
+	tests := map[string]struct {
+		destination map[string]any
+		want        string
+	}{
+		"remote host that ssh cannot use": {
+			map[string]any{"name": "remote", "type": "remote", "host": "host.invalid", "path": "/data/zuke/x"},
+			"ssh:",
+		},
+		"s3 without a credentials file": {
+			map[string]any{
+				"name": "s3", "type": "s3", "endpoint": "https://s3.invalid", "bucket": "bucket",
+				"credentials_file": "/nonexistent/credentials",
+			},
+			"credentials file",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newCLI(t)
+			c.write("a", "a")
+			c.writeConfig(func(_, policy map[string]any) { policy["destination"] = tt.destination })
 
-	code, stdout, stderr := c.zuke("run", "--policy", "daily")
+			code, stdout, stderr := c.zuke("run", "--policy", "daily")
 
-	if code != 1 || stdout != "" || !strings.Contains(stderr, `cannot use a destination of the type "remote"`) {
-		t.Errorf("run returned %d, stdout %q, stderr %q", code, stdout, stderr)
+			if code != 1 || stdout != "" || !strings.Contains(stderr, tt.want) {
+				t.Errorf("run returned %d, stdout %q, stderr %q, want 1 and a message with %q", code, stdout, stderr, tt.want)
+			}
+		})
 	}
 }
 

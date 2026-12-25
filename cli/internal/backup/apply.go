@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -214,23 +215,54 @@ func (l *linkNumbers) number(old int, carried bool) int {
 	return n
 }
 
-// sourceReader counts the bytes of a source file and keeps the error of the
-// read, so that the run can tell an error of the source from an error of the
-// destination.
+// sourceReader reads a source file from its first byte. It counts the bytes,
+// computes the digest, and keeps the error of the read, so that the run can
+// tell an error of the source from an error of the destination.
 type sourceReader struct {
-	r   io.Reader
-	n   int64
-	err error
+	f      *os.File
+	digest hash.Hash
+	n      int64
+	err    error
+}
+
+func newSourceReader(f *os.File) *sourceReader {
+	return &sourceReader{f: f, digest: sha256.New()}
 }
 
 func (s *sourceReader) Read(p []byte) (int, error) {
-	n, err := s.r.Read(p)
+	n, err := s.f.Read(p)
+	s.digest.Write(p[:n])
 	s.n += int64(n)
 	if err != nil && !errors.Is(err, io.EOF) {
 		s.err = err
 	}
 
 	return n, err
+}
+
+// Seek lets a destination read the file again from its first byte after a
+// failure that can pass. The count and the digest start again. Seek also
+// tells the position, which a destination asks for before it reads.
+func (s *sourceReader) Seek(offset int64, whence int) (int64, error) {
+	if offset == 0 && whence == io.SeekCurrent {
+		return s.n, nil
+	}
+	if offset != 0 || whence != io.SeekStart {
+		return 0, errors.New("a source file can only start again from its first byte")
+	}
+	if _, err := s.f.Seek(0, io.SeekStart); err != nil {
+		s.err = err
+
+		return 0, err
+	}
+	s.digest.Reset()
+	s.n, s.err = 0, nil
+
+	return 0, nil
+}
+
+func (s *sourceReader) sum() string {
+	return hex.EncodeToString(s.digest.Sum(nil))
 }
 
 var errNotRegular = errors.New("the path is not a regular file any more")
@@ -279,13 +311,11 @@ func (r *runner) transfer(ctx context.Context, item *planItem) (snapshot.Entry, 
 			}
 			copyOld = false
 		}
-		digest := sha256.New()
-		src := &sourceReader{r: f}
-		body := io.TeeReader(src, digest)
+		src := newSourceReader(f)
 		if send {
-			err = r.d.Put(ctx, name, body, destination.PutOptions{MTime: mtime})
+			err = r.d.Put(ctx, name, src, destination.PutOptions{MTime: mtime, Size: before.Size()})
 		} else {
-			_, err = io.Copy(io.Discard, body)
+			_, err = io.Copy(io.Discard, src)
 		}
 		switch {
 		case err == nil:
@@ -319,7 +349,7 @@ func (r *runner) transfer(ctx context.Context, item *planItem) (snapshot.Entry, 
 		}
 		e.Size = src.n
 		e.MTime = mtime
-		e.SHA256 = hex.EncodeToString(digest.Sum(nil))
+		e.SHA256 = src.sum()
 		e.Problem = snapshot.ProblemNone
 
 		after, err := f.Stat()

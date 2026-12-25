@@ -6,11 +6,13 @@
 
 ```bash
 docker compose run --rm --no-deps server npm install   # Zuke server の依存を volume に入れる
-docker compose up -d                                   # cli と server を起動する
+docker compose up -d                                   # cli、server、テスト用の s3 と sshd を起動する
 ```
 
 - `server` は、source を bind mount した dev サーバーで動く。`http://localhost:5173/healthz` が 200 を返せば起動している。port は、環境変数 `ZUKE_SERVER_PORT` で変えられる。
 - `cli` は、Go の toolchain と lint のツールと `jq` を入れた container である。開発コマンドを実行するために、起動したままにする。`jq` は、`README.txt` ([layout.md](layout.md) の「置くもの」) に書いたコマンドを、テストが実行するために要る。
+- `s3` (SeaweedFS) と `sshd` (OpenSSH) は、`zuke` のテストが保存先として使う server である。`cli` の container は、環境変数 `ZUKE_TEST_S3_*` と `ZUKE_TEST_REMOTE_*` で接続先を受け取る。環境変数が無い場所で `go test` を実行すると、S3 の保存先と、ssh で届く保存先のテストは skip になる。
+- `sshd` は、起動のたびに、client の鍵と ssh の設定のファイルを volume `ssh_client` に書く。`cli` の container は、volume `ssh_client` を、ssh の設定の directory として mount する。
 - 最初からやり直すときは、`docker compose down -v` で volume ごと消してから、初回の手順を実行する。
 
 ## 日常のコマンド
@@ -37,4 +39,5 @@ docker compose exec server npm run build       # build する。route を変え�
 |---|---|
 | `cli/` | `zuke`。Go の module で、entry point は `cmd/zuke/` に、package は `internal/` にある。package の役割は、各 package の先頭のコメントに書いてある |
 | `server/` | Zuke server。React Router のアプリで、route の一覧は `app/routes.ts` にある |
+| `docker/` | テスト用の `s3` と `sshd` の設定 |
 | `docs/` | 仕様と手順 |
