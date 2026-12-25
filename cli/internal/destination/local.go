@@ -2,6 +2,7 @@ package destination
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -19,9 +20,9 @@ const (
 	// A name cannot start with it.
 	tempDirName = "tmp"
 	dirMode     = 0o700
-	// renameAttempts is the number of times that Put and Move create the
-	// parent directory and rename. Remove can delete an empty parent directory
-	// between the two steps.
+	// renameAttempts is the number of times that Put, Copy, and Move create
+	// the parent directory and rename. Remove can delete an empty parent
+	// directory between the two steps.
 	renameAttempts = 3
 )
 
@@ -30,7 +31,10 @@ type Local struct {
 	root string
 }
 
-var _ Destination = (*Local)(nil)
+var (
+	_ Destination = (*Local)(nil)
+	_ TempRemover = (*Local)(nil)
+)
 
 // NewLocal returns the destination in the directory sub of the directory
 // place.
@@ -241,6 +245,132 @@ func objectOf(name string, entry fs.DirEntry) (Object, error) {
 	return Object{Name: name, Size: info.Size(), MTime: info.ModTime()}, nil
 }
 
+// Copy implements Destination.
+// Copy makes a hard link, so that the copy needs no time and no space.
+// The link is safe because Put never changes the content of a file that has
+// a name: Put writes a new file and renames it. Copy reads and writes the
+// content when the file system cannot make a hard link.
+func (l *Local) Copy(ctx context.Context, src, dst string) error {
+	from, err := l.osPath(src)
+	if err != nil {
+		return err
+	}
+	to, err := l.osPath(dst)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := checkRegular(from); err != nil {
+		return fmt.Errorf("copy %q: %w", src, wrapNameTooLong(err))
+	}
+	tempDir := filepath.Join(l.root, tempDirName)
+	if err := os.MkdirAll(tempDir, dirMode); err != nil {
+		return fmt.Errorf("copy %q: %w", src, err)
+	}
+	// The link has a temporary name first, because a link cannot replace a
+	// file.
+	temp, err := linkToTemp(from, tempDir)
+	if err != nil && linkUnsupported(err) {
+		temp, err = l.copyToTemp(ctx, from, tempDir)
+	}
+	if err != nil {
+		return fmt.Errorf("copy %q: %w", src, wrapNotExist(err))
+	}
+	if err := renameInto(temp, to); err != nil {
+		_ = os.Remove(temp)
+
+		return fmt.Errorf("copy %q to %q: %w", src, dst, wrapNameTooLong(err))
+	}
+	// A rename does nothing when the two names are already the same file.
+	if err := os.Remove(temp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("copy %q to %q: %w", src, dst, err)
+	}
+
+	return nil
+}
+
+// linkToTemp makes a hard link to from with a new name in dir.
+func linkToTemp(from, dir string) (string, error) {
+	var err error
+	for range renameAttempts {
+		temp := filepath.Join(dir, "copy-"+rand.Text())
+		err = os.Link(from, temp)
+		if err == nil {
+			return temp, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+
+	return "", err
+}
+
+// linkUnsupported reports whether the error means that the file system
+// cannot make this hard link.
+func linkUnsupported(err error) bool {
+	for _, target := range []error{syscall.EPERM, syscall.ENOTSUP, syscall.EOPNOTSUPP, syscall.ENOSYS, syscall.EMLINK, syscall.EXDEV} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// copyToTemp writes the content and the time of from to a new file in dir.
+func (l *Local) copyToTemp(ctx context.Context, from, dir string) (_ string, err error) {
+	in, err := os.OpenFile(from, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = in.Close() }()
+	info, err := in.Stat()
+	if err != nil {
+		return "", err
+	}
+	out, err := os.CreateTemp(dir, "copy-*")
+	if err != nil {
+		return "", err
+	}
+	temp := out.Name()
+	defer func() {
+		if err != nil {
+			_ = out.Close()
+			_ = os.Remove(temp)
+		}
+	}()
+	if _, err := io.Copy(out, &contextReader{ctx: ctx, r: in}); err != nil {
+		return "", err
+	}
+	// The content must be on the disk before the file has the name.
+	if err := out.Sync(); err != nil {
+		return "", err
+	}
+	if err := out.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Chtimes(temp, info.ModTime(), info.ModTime()); err != nil {
+		return "", err
+	}
+
+	return temp, nil
+}
+
+// RemoveTemp implements TempRemover.
+func (l *Local) RemoveTemp(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(l.root, tempDirName)); err != nil {
+		return fmt.Errorf("remove the files that a stopped run left: %w", err)
+	}
+
+	return nil
+}
+
 // Move implements Destination.
 func (l *Local) Move(ctx context.Context, src, dst string) error {
 	from, err := l.osPath(src)
@@ -260,9 +390,37 @@ func (l *Local) Move(ctx context.Context, src, dst string) error {
 	if err := renameInto(from, to); err != nil {
 		return fmt.Errorf("move %q to %q: %w", src, dst, wrapNameTooLong(wrapNotExist(err)))
 	}
+	// A rename does nothing when the two names are hard links to one file,
+	// which Copy makes.
+	if from != to {
+		if err := removeSameFile(from, to); err != nil {
+			return fmt.Errorf("move %q to %q: %w", src, dst, err)
+		}
+	}
 	l.removeEmptyParents(from)
 
 	return nil
+}
+
+// removeSameFile deletes the name from when from and to are the same file.
+func removeSameFile(from, to string) error {
+	fromInfo, err := os.Lstat(from)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+
+		return err
+	}
+	toInfo, err := os.Lstat(to)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(fromInfo, toInfo) {
+		return nil
+	}
+
+	return os.Remove(from)
 }
 
 // Remove implements Destination.

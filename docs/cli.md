@@ -17,10 +17,14 @@
 | コマンド | すること |
 |---|---|
 | `zuke scan` | 指定した directory の下の、directory ごとの大きさと、1 日に変わる量を調べて、Zuke server に送る。担当者は、送った結果を見ながら、画面でポリシーを調整する |
-| `zuke run` | `--policy` で指定したポリシーの、1 回の実行を行う。`--dry-run` を付けると、写すファイルの一覧と量を表示するだけで、保存先を変えない |
+| `zuke run` | ポリシーの 1 回の実行を行う。`--dry-run` を付けると、写すファイルと消えるファイルの一覧と量を表示するだけで、lock を取らず、コピーの前のコマンドを実行せず、保存先を変えない |
 | `zuke snapshots` | 保存先にある時点の一覧を表示する |
-| `zuke restore` | 選んだ時点の directory かファイルを、保存先から取り出す |
-| `zuke verify` | 保存先のデータを確かめる |
+| `zuke restore` | 選んだ時点の directory かファイルを、保存先から取り出して、`--to <directory>` に戻す。戻す先は、空の directory か、まだ無い directory でなければならない。`--snapshot <time>` を省略すると、最新の時点を戻す。path を並べると、その path のファイルと、その path の directory の下だけを戻す |
+| `zuke verify` | 保存先のデータを確かめる。`--sample <percent>` を付けると、その割合のファイルを取り出して digest を照合する |
+
+- `zuke scan` 以外のコマンドは、`--policy <name>` でポリシーを選ぶ。実行の設定は、`--config <path>` で選べる ([config.md](config.md) の「ファイルの探し方」)。
+- 終了コードは、成功が 0、失敗が 1、一部失敗が 2 である。同じポリシーの前の実行が終わっていなくて、`zuke run` が何も写さずに終わったときも 0 である。
+- `zuke restore` の終了コードは、保存先に中身が無いか、中身の digest が snapshot と合わないファイルがあると 1、snapshot に中身が無いファイルか、印 ([layout.md](layout.md) の「写せなかったファイル」) が付いたファイルがあると 2 である。
 
 ## `zuke scan`
 
@@ -43,8 +47,10 @@
 | ssh で届く別のホストのパス | `remote` | 別の拠点のホストの directory。`zuke` が動くホストには mount されていない | ホストの `ssh` コマンドを起動し、SFTP で置く |
 | ホストに mount されたパス | `local` | `zuke` が動くホストから、普通の path として見える directory (NFS、共有ファイルシステム、別のディスク) | ファイルとして書く |
 
-- `zuke` が保存先に求める操作は、置く、取り出す、一覧を取る、移す、消す、の 5 つである。3 つの種類のどれにも、同じデータの形で置く。
-- S3 には移す操作が無いので、copy してから消す。5 GiB を超える object は、multipart の copy で copy する。
+- `zuke` が保存先に求める操作は、置く、取り出す、一覧を取る、copy する、移す、消す、の 6 つである。3 つの種類のどれにも、同じデータの形で置く。
+- copy は保存先の中で行い、中身をホストに取り出さない。S3 では server の側の copy を使い、5 GiB を超える object は multipart の copy で copy する。ssh で届く保存先と mount されたパスでは hard link を作り、hard link を作れないときは、読んで書く。
+- S3 には移す操作が無いので、copy してから消す。
+- `zuke` は、保存先に置いたファイルの中身を書き換えない。中身を変えるときは、別のファイルに書いてから、同じ名前に置き換える。hard link で copy したファイルの中身が、後の実行で変わらないようにするためである。
 - ssh で届く保存先では、踏み台と鍵の設定は、担当者が ssh の設定のファイルに書いたものが使われる。相手のホストに `zuke` を入れる必要は無い。
 - ssh で届く保存先と mount されたパスでは、ポリシーの directory の `tmp/` に書いてから、置く名前に変える。書きかけのファイルが、置き終えたファイルに見えないようにするためである。
 - mount されたパスでは、`zuke` は、サービスの置き場の directory を作らない。ファイルシステムが mount されていないときに、mount point の下のディスクに書かないようにするためである。サービスの置き場の directory は、管理者が作る。
@@ -55,6 +61,9 @@
 
 - `zuke run` は、ファイルを置くときに checksum を送り、置いた後に大きさを保存先と照合する。
 - `zuke run` は、network の切断のような一時の失敗を、1 回の実行の中で、間隔を空けて数回やり直す。やり直しても失敗したら、失敗として終わる。
-- `zuke verify` は、保存先の一覧を取り、一番新しい snapshot と `current/` の path と大きさが合うことを確かめる。割合を指定すると、その割合のファイルを取り出して digest を照合する。
+- `zuke verify` は、保存先の一覧を取り、一番新しい snapshot と `current/` の path と大きさが合うことを確かめる。割合を指定すると、その割合のファイルを取り出して digest を照合する。`in-progress` が残っているときは、確かめずに、失敗として終わる。一番新しい snapshot が、`current/` の状態と合わないためである。
 - `zuke restore` は、snapshot を読み、path ごとに中身を取り出して、権限・mtime・xattr・symlink・hard link を戻す。ホストを作り直した後でも、`zuke` の binary と実行の設定と資格情報があれば戻せる。
-- `zuke` が無いときは、`current/` をコピーすれば、最新の状態のファイルの中身が、保存先での名前 ([layout.md](layout.md) の「保存先での名前」) で戻る。権限、symlink、空の directory は、snapshot を読んで戻す。
+- `zuke restore` は、取り出した中身の digest を snapshot と照合し、合わないファイルを、戻す先に残さない。
+- `zuke restore` は、root で実行したときだけ、所有者を戻す。root でないときは、アカウントが属するグループに限って、グループだけを戻す。socket と device は戻さない。
+- `zuke restore` は、戻す先の directory の外に、ファイルを作らない。保存先の snapshot を書き換えられても、ホストの他のファイルを上書きされないようにするためである。
+- `zuke` が無いときは、`current/` をコピーすれば、最新の状態のファイルの中身が、保存先での名前 ([layout.md](layout.md) の「保存先での名前」) で戻る。権限、symlink、空の directory は、snapshot を読んで戻す。手順とコマンドは、保存先の `README.txt` に書いてある。

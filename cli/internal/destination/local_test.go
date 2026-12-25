@@ -172,6 +172,83 @@ func TestLocalPut_Failure_RemovesTemporaryFile(t *testing.T) {
 	}
 }
 
+func TestLocalCopy_File_IsHardLinkAndHasNoTemporaryFile(t *testing.T) {
+	t.Parallel()
+	d, root := newLocal(t)
+	ctx := context.Background()
+	if err := d.Put(ctx, "current/a", strings.NewReader("old"), destination.PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Copy(ctx, "current/a", "history/t/a"); err != nil {
+		t.Fatalf("Copy returned an error: %v", err)
+	}
+	// A second copy finds the same file at the name, where a rename does nothing.
+	if err := d.Copy(ctx, "current/a", "history/t/a"); err != nil {
+		t.Fatalf("the second Copy returned an error: %v", err)
+	}
+	src, err := os.Lstat(filepath.Join(root, "current", "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := os.Lstat(filepath.Join(root, "history", "t", "a"))
+	if err != nil {
+		t.Fatalf("the copy is not at the expected path: %v", err)
+	}
+	if !os.SameFile(src, dst) {
+		t.Error("the copy is not a hard link to the source")
+	}
+	temps, err := os.ReadDir(filepath.Join(root, "tmp"))
+	if err != nil || len(temps) != 0 {
+		t.Fatalf("the directory for temporary files has %v (error %v), want no files", temps, err)
+	}
+	// A failed copy leaves no temporary file: a directory has the name.
+	if err := d.Put(ctx, "history/u/dir/x", strings.NewReader("x"), destination.PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Copy(ctx, "current/a", "history/u/dir"); err == nil {
+		t.Fatal("Copy to the name of a directory returned no error")
+	}
+	temps, err = os.ReadDir(filepath.Join(root, "tmp"))
+	if err != nil || len(temps) != 0 {
+		t.Fatalf("the directory for temporary files has %v (error %v) after a failed Copy, want no files", temps, err)
+	}
+}
+
+func TestLocalRemoveTemp_LeftFiles_RemovesOnlyTemporaryFiles(t *testing.T) {
+	t.Parallel()
+	d, root := newLocal(t)
+	ctx := context.Background()
+	// RemoveTemp works before the first Put creates the directory.
+	if err := d.RemoveTemp(ctx); err != nil {
+		t.Fatalf("RemoveTemp on an empty destination returned an error: %v", err)
+	}
+	if err := d.Put(ctx, "current/a", strings.NewReader("a"), destination.PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "tmp", "put-123"), []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.RemoveTemp(ctx); err != nil {
+		t.Fatalf("RemoveTemp returned an error: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "tmp", "put-123")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("RemoveTemp kept the temporary file: %v", err)
+	}
+	if err := d.Put(ctx, "current/b", strings.NewReader("b"), destination.PutOptions{}); err != nil {
+		t.Fatalf("Put after RemoveTemp returned an error: %v", err)
+	}
+	var got []string
+	for obj, err := range d.List(ctx, "") {
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, obj.Name)
+	}
+	if !slices.Equal(got, []string{"current/a", "current/b"}) {
+		t.Fatalf("List returned %q after RemoveTemp", got)
+	}
+}
+
 func TestLocal_TemporaryDirectory_IsNotAName(t *testing.T) {
 	t.Parallel()
 	d, root := newLocal(t)

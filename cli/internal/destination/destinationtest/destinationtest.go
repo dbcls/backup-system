@@ -39,6 +39,8 @@ func Run(t *testing.T, opts Options) {
 		"GetMissing":            testGetMissing,
 		"ListOrderAndDirectory": testListOrderAndDirectory,
 		"ListMTime":             testListMTime,
+		"Copy":                  testCopy,
+		"CopyMissing":           testCopyMissing,
 		"Move":                  testMove,
 		"MoveMissing":           testMoveMissing,
 		"Remove":                testRemove,
@@ -333,6 +335,104 @@ func testListMTime(t *testing.T, opts Options) {
 	}
 }
 
+func testCopy(t *testing.T, opts Options) {
+	d := opts.New(t)
+	ctx := context.Background()
+	mtime := time.Date(2026, 12, 24, 3, 10, 21, 123456789, time.UTC)
+	if err := d.Put(ctx, "current/dir/a", strings.NewReader("old content of a"), destination.PutOptions{MTime: mtime}); err != nil {
+		t.Fatalf("Put returned an error: %v", err)
+	}
+	put(t, d, "history/t/dir/b", "older content of b")
+	if err := d.Copy(ctx, "current/dir/a", "history/t/dir/a"); err != nil {
+		t.Fatalf("Copy to a new name returned an error: %v", err)
+	}
+	if err := d.Copy(ctx, "current/dir/a", "history/t/dir/b"); err != nil {
+		t.Fatalf("Copy to the name of a file returned an error: %v", err)
+	}
+	// A second copy to the same name is what a retry does.
+	if err := d.Copy(ctx, "current/dir/a", "history/t/dir/a"); err != nil {
+		t.Fatalf("the second Copy to the same name returned an error: %v", err)
+	}
+	want := []string{"current/dir/a", "history/t/dir/a", "history/t/dir/b"}
+	objs := list(t, d, "")
+	if got := names(objs); !slices.Equal(got, want) {
+		t.Fatalf("List returned %q, want %q", got, want)
+	}
+	for _, obj := range objs {
+		if got := get(t, d, obj.Name); got != "old content of a" {
+			t.Errorf("%q has %q, want the content of the source", obj.Name, got)
+		}
+		if opts.ReportsMTime && !obj.MTime.Equal(mtime) {
+			t.Errorf("%q has the time %v, want the time of the source %v", obj.Name, obj.MTime, mtime)
+		}
+	}
+
+	// The copies keep the content when the source changes or goes away.
+	put(t, d, "current/dir/a", "new content of a")
+	if got := get(t, d, "history/t/dir/a"); got != "old content of a" {
+		t.Errorf("Put to the source changed the copy to %q", got)
+	}
+	if err := d.Remove(ctx, "current/dir/a"); err != nil {
+		t.Fatalf("Remove returned an error: %v", err)
+	}
+	if got := get(t, d, "history/t/dir/b"); got != "old content of a" {
+		t.Errorf("Remove of the source changed the copy to %q", got)
+	}
+	// The source keeps the content when a copy changes.
+	put(t, d, "current/dir/a", "newest content of a")
+	if err := d.Copy(ctx, "current/dir/a", "history/u/a"); err != nil {
+		t.Fatalf("Copy returned an error: %v", err)
+	}
+	put(t, d, "history/u/a", "another content")
+	if got := get(t, d, "current/dir/a"); got != "newest content of a" {
+		t.Errorf("Put to the copy changed the source to %q", got)
+	}
+	// A move of the source to the name of its copy removes the source.
+	put(t, d, "current/dir/c", "content of c")
+	if err := d.Copy(ctx, "current/dir/c", "history/u/c"); err != nil {
+		t.Fatalf("Copy returned an error: %v", err)
+	}
+	if err := d.Move(ctx, "current/dir/c", "history/u/c"); err != nil {
+		t.Fatalf("Move of the source to the name of its copy returned an error: %v", err)
+	}
+	mustNotExist(t, d, "current/dir/c")
+	if got := get(t, d, "history/u/c"); got != "content of c" {
+		t.Errorf("the moved file has %q", got)
+	}
+	if err := d.Remove(ctx, "history/u/c"); err != nil {
+		t.Fatalf("Remove returned an error: %v", err)
+	}
+	// A copy to the same name keeps the file.
+	if err := d.Copy(ctx, "current/dir/a", "current/dir/a"); err != nil {
+		t.Fatalf("Copy to the same name returned an error: %v", err)
+	}
+	if got := get(t, d, "current/dir/a"); got != "newest content of a" {
+		t.Fatalf("Get after a copy to the same name returned %q", got)
+	}
+	want = []string{"current/dir/a", "history/t/dir/a", "history/t/dir/b", "history/u/a"}
+	if got := names(list(t, d, "")); !slices.Equal(got, want) {
+		t.Fatalf("List returned %q, want %q", got, want)
+	}
+}
+
+func testCopyMissing(t *testing.T, opts Options) {
+	d := opts.New(t)
+	put(t, d, "current/dir/a", "a")
+	put(t, d, "history/t/x", "x")
+	for _, src := range []string{"current/missing", "current/dir", "current/dir/a/b", "missing/dir/a"} {
+		err := d.Copy(context.Background(), src, "history/t/x")
+		if !errors.Is(err, destination.ErrNotExist) {
+			t.Errorf("Copy(%q) returned %v, want ErrNotExist", src, err)
+		}
+	}
+	if got := get(t, d, "history/t/x"); got != "x" {
+		t.Fatalf("a failed Copy changed the target to %q", got)
+	}
+	if got := names(list(t, d, "")); !slices.Equal(got, []string{"current/dir/a", "history/t/x"}) {
+		t.Fatalf("List returned %q after failed copies", got)
+	}
+}
+
 func testMove(t *testing.T, opts Options) {
 	d := opts.New(t)
 	put(t, d, "current/dir/a", "content of a")
@@ -441,6 +541,12 @@ func testInvalidNames(t *testing.T, opts Options) {
 			}
 			t.Errorf("Get(%q) returned %v, want ErrInvalidName", name, err)
 		}
+		if err := d.Copy(ctx, name, "current/b"); !errors.Is(err, destination.ErrInvalidName) {
+			t.Errorf("Copy from %q returned %v, want ErrInvalidName", name, err)
+		}
+		if err := d.Copy(ctx, "current/a", name); !errors.Is(err, destination.ErrInvalidName) {
+			t.Errorf("Copy to %q returned %v, want ErrInvalidName", name, err)
+		}
 		if err := d.Move(ctx, name, "current/b"); !errors.Is(err, destination.ErrInvalidName) {
 			t.Errorf("Move from %q returned %v, want ErrInvalidName", name, err)
 		}
@@ -480,8 +586,11 @@ func testTooLongName(t *testing.T, opts Options) {
 	if err := d.Move(ctx, "current/a", opts.TooLongName); !errors.Is(err, destination.ErrNameTooLong) {
 		t.Errorf("Move returned %v, want ErrNameTooLong", err)
 	}
+	if err := d.Copy(ctx, "current/a", opts.TooLongName); !errors.Is(err, destination.ErrNameTooLong) {
+		t.Errorf("Copy returned %v, want ErrNameTooLong", err)
+	}
 	if got := get(t, d, "current/a"); got != "a" {
-		t.Errorf("a failed Move changed the source to %q", got)
+		t.Errorf("a failed Move or Copy changed the source to %q", got)
 	}
 	if got := names(list(t, d, "")); !slices.Equal(got, []string{"current/a"}) {
 		t.Fatalf("List returned %q after calls with a name that is too long", got)
@@ -504,6 +613,9 @@ func testCanceledContext(t *testing.T, opts Options) {
 			_ = rc.Close()
 		}
 		t.Errorf("Get returned %v, want context.Canceled", err)
+	}
+	if err := d.Copy(ctx, "current/a", "current/c"); !errors.Is(err, context.Canceled) {
+		t.Errorf("Copy returned %v, want context.Canceled", err)
 	}
 	if err := d.Move(ctx, "current/a", "current/c"); !errors.Is(err, context.Canceled) {
 		t.Errorf("Move returned %v, want context.Canceled", err)
@@ -599,6 +711,23 @@ func testPropertyModel(t *testing.T, opts Options) {
 				if got := get(rt, d, n); got != want.content {
 					rt.Fatalf("Get(%q) returned %q, want %q", n, got, want.content)
 				}
+			},
+			"copy": func(rt *rapid.T) {
+				src := name.Draw(rt, "src")
+				dst := name.Draw(rt, "dst")
+				err := d.Copy(ctx, src, dst)
+				f, ok := model[src]
+				if !ok {
+					if !errors.Is(err, destination.ErrNotExist) {
+						rt.Fatalf("Copy(%q, %q) returned %v, want ErrNotExist", src, dst, err)
+					}
+
+					return
+				}
+				if err != nil {
+					rt.Fatalf("Copy(%q, %q) returned an error: %v", src, dst, err)
+				}
+				model[dst] = f
 			},
 			"move": func(rt *rapid.T) {
 				src := name.Draw(rt, "src")

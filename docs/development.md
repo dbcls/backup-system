@@ -10,7 +10,7 @@ docker compose up -d                                   # cli と server を起�
 ```
 
 - `server` は、source を bind mount した dev サーバーで動く。`http://localhost:5173/healthz` が 200 を返せば起動している。port は、環境変数 `ZUKE_SERVER_PORT` で変えられる。
-- `cli` は、Go の toolchain と lint のツールを入れた container である。開発コマンドを実行するために、起動したままにする。
+- `cli` は、Go の toolchain と lint のツールと `jq` を入れた container である。開発コマンドを実行するために、起動したままにする。`jq` は、`README.txt` ([layout.md](layout.md) の「置くもの」) に書いたコマンドを、テストが実行するために要る。
 - 最初からやり直すときは、`docker compose down -v` で volume ごと消してから、初回の手順を実行する。
 
 ## 日常のコマンド

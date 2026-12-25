@@ -274,6 +274,55 @@ func TestWalk_SourceIsSymbolicLink_WalksTargetDirectory(t *testing.T) {
 	}
 }
 
+func TestResolve_Sources_ReturnsDirectoriesAfterSymbolicLinks(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	dir, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mkdir(t, filepath.Join(dir, "2026-12-24"))
+	if err := os.Symlink("2026-12-24", filepath.Join(dir, "latest")); err != nil {
+		t.Fatal(err)
+	}
+	matcher, err := exclude.NewMatcher([]string{"tmp/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := []source.Source{
+		{Name: "a", Path: filepath.Join(dir, "latest"), Exclude: matcher},
+		{Name: "b", Path: filepath.Join(dir, "2026-12-24")},
+	}
+
+	got, err := source.Resolve(sources)
+	if err != nil {
+		t.Fatalf("Resolve returned an error: %v", err)
+	}
+	want := filepath.Join(dir, "2026-12-24")
+	if len(got) != 2 || got[0].Path != want || got[1].Path != want || got[0].Name != "a" || got[0].Exclude != matcher {
+		t.Errorf("Resolve returned %+v, want both paths as %q", got, want)
+	}
+	if sources[0].Path != filepath.Join(dir, "latest") {
+		t.Error("Resolve changed its argument")
+	}
+	// The result does not follow a later change of the link.
+	mkdir(t, filepath.Join(dir, "2026-12-25"))
+	if err := os.Remove(filepath.Join(dir, "latest")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("2026-12-25", filepath.Join(dir, "latest")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(want, "file"), "content")
+	if walked := paths(walk(t, got[0])); !slices.Equal(walked, []string{"a", "a/file"}) {
+		t.Errorf("Walk of the resolved source reported %q", walked)
+	}
+
+	if _, err := source.Resolve([]source.Source{{Name: "missing", Path: filepath.Join(dir, "missing")}}); err == nil || !strings.Contains(err.Error(), `"missing"`) {
+		t.Errorf("Resolve of a missing path returned %v, want an error that names the source", err)
+	}
+}
+
 func TestWalk_SourceIsNotDirectory_ReturnsError(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()

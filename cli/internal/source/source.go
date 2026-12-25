@@ -39,6 +39,24 @@ type Source struct {
 	Exclude *exclude.Matcher
 }
 
+// Resolve returns the sources with the path of each directory after the
+// symbolic links. A caller resolves one time and uses the result for the walk
+// and for reading the files, so that a link that changes during a run cannot
+// mix two directories.
+func Resolve(sources []Source) ([]Source, error) {
+	resolved := make([]Source, 0, len(sources))
+	for _, src := range sources {
+		dir, err := filepath.EvalSymlinks(src.Path)
+		if err != nil {
+			return nil, fmt.Errorf("source %q: %w", src.Name, err)
+		}
+		src.Path = dir
+		resolved = append(resolved, src)
+	}
+
+	return resolved, nil
+}
+
 // Func receives one entry.
 //
 // readErr is not nil when Walk could not read a part of the entry.

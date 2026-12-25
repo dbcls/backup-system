@@ -59,6 +59,12 @@ type Destination interface {
 	// byte order of the names. An empty dir means all files.
 	// List returns no files when the directory does not exist.
 	List(ctx context.Context, dir string) iter.Seq2[Object, error]
+	// Copy stores the content and the time of the file src with the name dst
+	// and replaces a file that has the name dst. Copy works at the
+	// destination: the content does not pass through the host. Copy returns
+	// ErrNotExist when the destination has no file with the name src.
+	// A later Put to the name src does not change the content of dst.
+	Copy(ctx context.Context, src, dst string) error
 	// Move changes the name of a file from src to dst and replaces a file
 	// that has the name dst. Move returns ErrNotExist when the destination
 	// has no file with the name src.
@@ -66,6 +72,14 @@ type Destination interface {
 	// Remove deletes the file. Remove returns no error when the destination
 	// has no file with the name.
 	Remove(ctx context.Context, name string) error
+}
+
+// TempRemover is a destination that keeps the files that it is writing in a
+// place of its own.
+type TempRemover interface {
+	// RemoveTemp deletes the files that a stopped call left. The caller must
+	// make sure that no other process writes to the destination.
+	RemoveTemp(ctx context.Context) error
 }
 
 // CheckName reports an error that wraps ErrInvalidName if name is not a
