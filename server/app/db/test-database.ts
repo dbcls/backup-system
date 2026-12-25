@@ -35,27 +35,29 @@ export function testDatabaseUrl(url: string): string {
   return parsed.toString()
 }
 
-/** Set once the connection in the environment points at the test database. */
+/** Set once the connections in the environment point at the test database. */
 const POINTED = "ZUKE_TEST_DATABASE_POINTED"
 
 /**
- * Points the connection `name` in `env` at the test database, once.
+ * Points the connections `names` in `env` at the test database, once.
  *
  * A setup file runs once per test file, and the environment it rewrites may be
  * shared, so what has been rewritten is marked. A development database whose
  * name already ends with the suffix is refused: its test database would be
  * itself.
  */
-export function pointAtTestDatabase(env: Record<string, string | undefined>, name: string): void {
+export function pointAtTestDatabase(env: Record<string, string | undefined>, names: readonly string[]): void {
   if (env[POINTED] === "1") return
-  const configured = env[name]
-  if (configured === undefined || configured === "") {
-    throw new Error(`${name} is required to run the database tests`)
+  for (const name of names) {
+    const configured = env[name]
+    if (configured === undefined || configured === "") {
+      throw new Error(`${name} is required to run the database tests`)
+    }
+    if (databaseName(configured).endsWith(SUFFIX)) {
+      throw new Error(`${name} names "${databaseName(configured)}", which ends with "${SUFFIX}"; the database tests would empty it`)
+    }
+    env[name] = testDatabaseUrl(configured)
   }
-  if (databaseName(configured).endsWith(SUFFIX)) {
-    throw new Error(`${name} names "${databaseName(configured)}", which ends with "${SUFFIX}"; the database tests would empty it`)
-  }
-  env[name] = testDatabaseUrl(configured)
   env[POINTED] = "1"
 }
 

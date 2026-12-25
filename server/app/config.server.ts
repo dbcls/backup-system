@@ -85,8 +85,18 @@ function positiveInteger(env: Env, name: string, fallback: number): number {
   return parsed
 }
 
+/** The connection of the role that serves requests. The role cannot change the schema or the record of the operations. */
 export function loadDatabaseUrl(env: Env): string {
   return required(env, "ZUKE_DATABASE_URL")
+}
+
+/**
+ * The connection of the role that owns the schema. Only the migrations, the
+ * grants and the tests use it: the Zuke server that serves requests is not
+ * given it.
+ */
+export function loadOwnerDatabaseUrl(env: Env): string {
+  return required(env, "ZUKE_OWNER_DATABASE_URL")
 }
 
 export function loadConfig(env: Env): Config {

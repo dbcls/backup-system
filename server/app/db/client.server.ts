@@ -1,7 +1,7 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres"
 import { Pool } from "pg"
 
-import { loadDatabaseUrl } from "~/config.server"
+import { loadDatabaseUrl, loadOwnerDatabaseUrl } from "~/config.server"
 
 import * as schema from "./schema"
 
@@ -12,6 +12,7 @@ import * as schema from "./schema"
  */
 const globalForDb = globalThis as typeof globalThis & {
   zukePool?: Pool
+  zukeOwnerPool?: Pool
 }
 
 /**
@@ -68,6 +69,7 @@ export type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0]
 export type Executor = Db | Transaction
 
 let db: Db | undefined
+let ownerDb: Db | undefined
 
 /**
  * `casing` has to match what `drizzle.config.ts` passes to drizzle-kit, or the
@@ -78,9 +80,31 @@ export function getDb(): Db {
   return db
 }
 
-/** Releases the pool. Scripts and tests end this way. */
+/**
+ * The connection of the role that owns the schema.
+ *
+ * It exists because the role that serves requests cannot change the record of
+ * the operations or empty a table: applying the grants and emptying the
+ * database between tests need the owner. **Nothing that serves a request may
+ * use it.**
+ */
+export function getOwnerDb(): Db {
+  if (globalForDb.zukeOwnerPool === undefined) {
+    const pool = new Pool({ connectionString: loadOwnerDatabaseUrl(process.env), allowExitOnIdle: true })
+    pool.on("error", (error) => {
+      console.error("the database pool of the owner lost an idle connection", error)
+    })
+    globalForDb.zukeOwnerPool = pool
+  }
+  ownerDb ??= drizzle(globalForDb.zukeOwnerPool, { schema, casing: "snake_case" })
+  return ownerDb
+}
+
+/** Releases the pools that were opened. Scripts and tests end this way. */
 export async function closePool(): Promise<void> {
-  await globalForDb.zukePool?.end()
+  await Promise.all([globalForDb.zukePool?.end(), globalForDb.zukeOwnerPool?.end()])
   globalForDb.zukePool = undefined
+  globalForDb.zukeOwnerPool = undefined
   db = undefined
+  ownerDb = undefined
 }

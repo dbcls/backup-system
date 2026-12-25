@@ -7,13 +7,13 @@
 ```bash
 docker compose run --rm --no-deps server npm install   # Zuke server の依存を volume に入れる
 docker compose up -d                                   # 全ての service を起動する
-docker compose exec server npm run db:migrate:dev      # schema を適用し、テスト用の database も作る
+docker compose exec server npm run db:migrate:dev      # schema を適用し、Zuke server が接続する role と、テスト用の database も作る
 ```
 
 | service | 内容 |
 |---|---|
 | `server` | Zuke server。source を bind mount した dev サーバーで動く。`http://localhost:5173/healthz` が 200 を返せば起動している |
-| `db` | Zuke server の Postgres。port は公開していないので、`psql` は `docker compose exec db psql -U zuke -d zuke` で実行する |
+| `db` | Zuke server の Postgres。port は公開していないので、`psql` は `docker compose exec db psql -U zuke -d zuke` で実行する。`zuke` は schema を持つ role で、Zuke server は別の role (`zuke_app`) で接続する ([data-model.md](data-model.md) の「表」) |
 | `keycloak` | 開発用の Keycloak。realm と client と、下の表のユーザを `docker/keycloak/realm.json` から読み込む |
 | `cli` | Go の toolchain と lint のツールと `jq` を入れた container。開発コマンドを実行するために、起動したままにする |
 | `s3`、`sshd` | `zuke` のテストが保存先として使う SeaweedFS と OpenSSH |
@@ -57,7 +57,7 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 - database を使うテストは、開発用の database の名前に `_test` を付けた database に接続し、ケースごとに全ての表を空にする。同時に実行できるのは 1 つだけで、2 つ目はすぐにエラーで終わる。
 - `*.live.test.ts` とブラウザのテストは、開発用の database に書き込み、作った行を自分で消す。
 - ブラウザのテストは、Keycloak でログインせず、session の行を自分で作る。container の中のブラウザは `keycloak.localhost` を container 自身に解決し、Keycloak に届かないためである。ログインは `*.live.test.ts` が確かめる。
-- schema (`server/app/db/schema/`) を変えたら、`docker compose exec server npm run db:generate` で migration を `server/drizzle/` に作り、`npm run db:migrate:dev` で 2 つの database に適用する。
+- schema (`server/app/db/schema/`) を変えたら、`docker compose exec server npm run db:generate` で migration を `server/drizzle/` に作り、`npm run db:migrate:dev` で 2 つの database に適用する。migration は、適用の後に、Zuke server が接続する role の権限も設定し直す。追記だけにする表を足すときは、`server/app/db/grants.server.ts` に `REVOKE` を足す。
 - `Dockerfile` か `compose.yml` を変えたら、`docker compose build` と `docker compose up -d` で image と container を作り直す。container の中で手で入れた package は、container を作り直すと消える。
 - Zuke server の依存を変えたら、`docker compose exec server npm install` で `package-lock.json` を更新し、`docker compose restart server` で dev サーバーに読み込ませる。
 

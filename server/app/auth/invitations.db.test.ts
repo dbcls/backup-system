@@ -3,6 +3,7 @@ import fc from "fast-check"
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { getDb } from "~/db/client.server"
+import { COMMAND_LINE_ACTOR } from "~/events.server"
 import { emptyDatabase } from "~/db/_empty.server"
 import * as s from "~/db/schema"
 
@@ -17,7 +18,7 @@ const ELSE = { sub: "someone-else", accountName: "else", name: "Else" }
 
 beforeEach(async () => {
   await emptyDatabase()
-  await grantAdmin(db, INVITER)
+  await grantAdmin(db, COMMAND_LINE_ACTOR, INVITER)
 })
 
 describe("招待リンク", () => {
@@ -54,7 +55,7 @@ describe("招待リンク", () => {
   it("管理者を外された人が使った招待を開き直しても、使用済みとして扱う", async () => {
     const token = await createInvitation(db, INVITER)
     await acceptInvitation(db, token, NEWCOMER)
-    expect(await revokeAdmin(db, NEWCOMER.sub)).toBe(true)
+    expect(await revokeAdmin(db, COMMAND_LINE_ACTOR, NEWCOMER.sub)).toBe(true)
 
     expect(await acceptInvitation(db, token, NEWCOMER)).toBe("used")
     expect(await isAdmin(db, NEWCOMER.sub)).toBe(false)
@@ -110,7 +111,7 @@ describe("招待リンク", () => {
 
   it("管理者を削除すると、その人が作った使われていない招待は使えなくなり、一覧からも消える", async () => {
     const OTHER = { sub: "other", accountName: "other", name: "Other" }
-    await grantAdmin(db, OTHER)
+    await grantAdmin(db, COMMAND_LINE_ACTOR, OTHER)
     const left = await createInvitation(db, INVITER)
     const kept = await createInvitation(db, OTHER)
 
@@ -123,7 +124,7 @@ describe("招待リンク", () => {
   })
 
   it("作成者が削除された後に作られた招待は受け付けない", async () => {
-    expect(await revokeAdmin(db, INVITER.sub)).toBe(true)
+    expect(await revokeAdmin(db, COMMAND_LINE_ACTOR, INVITER.sub)).toBe(true)
     const token = await createInvitation(db, INVITER)
 
     expect(await acceptInvitation(db, token, NEWCOMER)).toBe("expired")
@@ -135,7 +136,7 @@ describe("招待リンク", () => {
     await acceptInvitation(db, used, NEWCOMER)
     const left = await createInvitation(db, INVITER)
 
-    expect(await revokeAdmin(db, INVITER.sub)).toBe(true)
+    expect(await revokeAdmin(db, COMMAND_LINE_ACTOR, INVITER.sub)).toBe(true)
 
     expect(await acceptInvitation(db, left, ELSE)).toBe("unknown")
     const rows = await db.select().from(s.adminInvitation)
@@ -146,7 +147,7 @@ describe("招待リンク", () => {
   it("管理者でない人を削除しようとしても、誰の招待も消さない", async () => {
     await createInvitation(db, INVITER)
 
-    expect(await revokeAdmin(db, "not-an-admin")).toBe(false)
+    expect(await revokeAdmin(db, COMMAND_LINE_ACTOR, "not-an-admin")).toBe(false)
 
     expect(await openInvitations(db)).toHaveLength(1)
   })

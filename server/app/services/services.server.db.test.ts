@@ -13,14 +13,19 @@ import { addOwner, createService, findService, firstConfig, listServices, reissu
 
 const db = getDb()
 
-const ALICE = { sub: "sub-alice", accountName: "alice", isAdmin: false }
-const BOB = { sub: "sub-bob", accountName: "bob", isAdmin: false }
-const ADMIN = { sub: "sub-admin", accountName: "admin", isAdmin: true }
+const ALICE = { sub: "sub-alice", accountName: "alice", name: "Alice", isAdmin: false }
+const BOB = { sub: "sub-bob", accountName: "bob", name: "Bob", isAdmin: false }
+const ADMIN = { sub: "sub-admin", accountName: "admin", name: "Admin", isAdmin: true }
 
 const ABSENT = "0199b0a0-0000-7000-8000-00000000dead"
 
 function withToken(token: string): Request {
   return new Request("http://zuke.example.org/api/v1/scans", { method: "POST", headers: { Authorization: `Bearer ${token}` } })
+}
+
+/** The service as the functions that record an operation take it. The tests of the records check the name. */
+function named(id: string): { id: string, label: string } {
+  return { id, label: "a service" }
 }
 
 async function ownerId(serviceId: string, accountName: string): Promise<string> {
@@ -100,7 +105,7 @@ describe("createService", () => {
   })
 
   it("names the owner by the sub when the account has no name", async () => {
-    const id = await createService(db, { sub: "sub-nameless", accountName: "" }, { label: "s", backup: true })
+    const id = await createService(db, { sub: "sub-nameless", accountName: "", name: "Nameless" }, { label: "s", backup: true })
 
     const found = await findService(db, { sub: "sub-nameless", accountName: "", isAdmin: false }, id)
     expect(found?.owners.map((owner) => owner.accountName)).toStrictEqual(["sub-nameless"])
@@ -154,7 +159,7 @@ describe("the owners of a service", () => {
   it("adds an owner who sees the service once they are signed in, and not before", async () => {
     const id = await createService(db, ALICE, { label: "s", backup: true })
 
-    expect(await addOwner(db, id, "bob")).toBe("added")
+    expect(await addOwner(db, ALICE, named(id), "bob")).toBe("added")
 
     expect(await findService(db, BOB, id)).toBeNull()
     expect((await findService(db, ALICE, id))?.owners.map((owner) => [owner.accountName, owner.signedIn])).toStrictEqual([["alice", true], ["bob", false]])
@@ -168,8 +173,8 @@ describe("the owners of a service", () => {
   it("binds the rows of every service that waits for the account name, whatever the case it signs in with", async () => {
     const first = await createService(db, ALICE, { label: "first", backup: true })
     const second = await createService(db, ALICE, { label: "second", backup: true })
-    await addOwner(db, first, "bob")
-    await addOwner(db, second, "bob")
+    await addOwner(db, ALICE, named(first), "bob")
+    await addOwner(db, ALICE, named(second), "bob")
 
     await bindOwnerRows(db, { sub: BOB.sub, accountName: " BOB " })
 
@@ -178,7 +183,7 @@ describe("the owners of a service", () => {
 
   it("keeps the first person who signed in under a name when another signs in under it later", async () => {
     const id = await createService(db, ALICE, { label: "s", backup: true })
-    await addOwner(db, id, "bob")
+    await addOwner(db, ALICE, named(id), "bob")
     await bindOwnerRows(db, BOB)
 
     await bindOwnerRows(db, { sub: "sub-second-bob", accountName: "bob" })
@@ -207,16 +212,16 @@ describe("the owners of a service", () => {
   it("says so when the account is an owner already, and adds no second row", async () => {
     const id = await createService(db, ALICE, { label: "s", backup: true })
 
-    expect(await addOwner(db, id, "alice")).toBe("already")
+    expect(await addOwner(db, ALICE, named(id), "alice")).toBe("already")
     expect((await findService(db, ALICE, id))?.owners).toHaveLength(1)
   })
 
   it("removes an owner, who then sees the service no more", async () => {
     const id = await createService(db, ALICE, { label: "s", backup: true })
-    await addOwner(db, id, "bob")
+    await addOwner(db, ALICE, named(id), "bob")
     await bindOwnerRows(db, BOB)
 
-    expect(await removeOwner(db, id, await ownerId(id, "alice"))).toBe("removed")
+    expect(await removeOwner(db, ALICE, named(id), await ownerId(id, "alice"))).toBe("removed")
 
     expect(await findService(db, ALICE, id)).toBeNull()
     expect((await findService(db, BOB, id))?.mine).toBe(true)
@@ -224,20 +229,20 @@ describe("the owners of a service", () => {
 
   it("refuses to remove the last owner who was signed in, while a row that waits can go", async () => {
     const id = await createService(db, ALICE, { label: "s", backup: true })
-    await addOwner(db, id, "bob")
+    await addOwner(db, ALICE, named(id), "bob")
 
-    expect(await removeOwner(db, id, await ownerId(id, "alice"))).toBe("last")
-    expect(await removeOwner(db, id, await ownerId(id, "bob"))).toBe("removed")
+    expect(await removeOwner(db, ALICE, named(id), await ownerId(id, "alice"))).toBe("last")
+    expect(await removeOwner(db, ALICE, named(id), await ownerId(id, "bob"))).toBe("removed")
     expect((await findService(db, ALICE, id))?.owners.map((owner) => owner.accountName)).toStrictEqual(["alice"])
   })
 
   it("leaves one owner when two remove each other at the same moment", async () => {
     const id = await createService(db, ALICE, { label: "s", backup: true })
-    await addOwner(db, id, "bob")
+    await addOwner(db, ALICE, named(id), "bob")
     await bindOwnerRows(db, BOB)
     const [alice, bob] = [await ownerId(id, "alice"), await ownerId(id, "bob")]
 
-    const outcomes = await Promise.all([removeOwner(db, id, alice), removeOwner(db, id, bob)])
+    const outcomes = await Promise.all([removeOwner(db, ALICE, named(id), alice), removeOwner(db, ALICE, named(id), bob)])
 
     expect(outcomes.sort()).toStrictEqual(["last", "removed"])
     expect((await findService(db, ADMIN, id))?.owners).toHaveLength(1)
@@ -249,14 +254,14 @@ describe("the owners of a service", () => {
   ])("answers %s as absent", async (_what, owner) => {
     const id = await createService(db, ALICE, { label: "s", backup: true })
 
-    expect(await removeOwner(db, id, owner)).toBe("absent")
+    expect(await removeOwner(db, ALICE, named(id), owner)).toBe("absent")
   })
 
   it("does not remove an owner of another service", async () => {
     const mine = await createService(db, ALICE, { label: "mine", backup: true })
     const theirs = await createService(db, BOB, { label: "theirs", backup: true })
 
-    expect(await removeOwner(db, mine, await ownerId(theirs, "bob"))).toBe("absent")
+    expect(await removeOwner(db, ALICE, named(mine), await ownerId(theirs, "bob"))).toBe("absent")
     expect((await findService(db, BOB, theirs))?.mine).toBe(true)
   })
 })
@@ -266,7 +271,7 @@ describe("the token of a service", () => {
     const id = await createService(db, ALICE, { label: "s", backup: true })
     const before = await tokenOf(db, id)
 
-    await reissueToken(db, id)
+    await reissueToken(db, ALICE, named(id))
 
     const after = await tokenOf(db, id)
     expect(after).not.toBe(before)
@@ -279,7 +284,7 @@ describe("the token of a service", () => {
     const second = await createService(db, ALICE, { label: "second", backup: true })
     const kept = await tokenOf(db, second)
 
-    await reissueToken(db, first)
+    await reissueToken(db, ALICE, named(first))
 
     expect(await tokenOf(db, second)).toBe(kept)
   })

@@ -12,11 +12,12 @@ import { join } from "node:path"
 
 import { Client } from "pg"
 
-import { loadDatabaseUrl } from "~/config.server"
+import { loadDatabaseUrl, loadOwnerDatabaseUrl } from "~/config.server"
 import { databaseName, testDatabaseUrl } from "~/db/test-database"
 
-const developmentUrl = loadDatabaseUrl(process.env)
+const developmentUrl = loadOwnerDatabaseUrl(process.env)
 const testUrl = testDatabaseUrl(developmentUrl)
+const appTestUrl = testDatabaseUrl(loadDatabaseUrl(process.env))
 const name = databaseName(testUrl)
 
 // CREATE DATABASE cannot run on the database it makes, so the connection for
@@ -33,7 +34,9 @@ try {
   await admin.end()
 }
 
+// The schema and the grants come from the job that a deployment runs; only the
+// two connections differ.
 execFileSync(join("node_modules", ".bin", "tsx"), ["scripts/migrate.ts"], {
-  env: { ...process.env, ZUKE_DATABASE_URL: testUrl },
+  env: { ...process.env, ZUKE_DATABASE_URL: appTestUrl, ZUKE_OWNER_DATABASE_URL: testUrl },
   stdio: "inherit",
 })

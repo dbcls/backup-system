@@ -128,7 +128,13 @@ services:
       context: ./server
       target: dev
     environment:
-      ZUKE_DATABASE_URL: postgres://zuke:zuke@db:5432/zuke
+      # What the Zuke server connects as. The migrations create this role and
+      # give it read and write on every table, but only SELECT and INSERT on
+      # the record of the operations.
+      ZUKE_DATABASE_URL: postgres://zuke_app:zuke_app@db:5432/zuke
+      # What owns the schema, as the db service creates it. The migrations and
+      # the tests use it; a deployed Zuke server is not given it.
+      ZUKE_OWNER_DATABASE_URL: postgres://zuke:zuke@db:5432/zuke
       # The dev server listens on the published port, so that the address
       # below is the same from a browser on the host and from inside the
       # container, where the tests that sign in run.
@@ -171,7 +177,10 @@ services:
       ZUKE_E2E_BASE_URL: http://localhost:${ZUKE_SERVER_PORT:-5173}
       # The tests give a browser a session without signing in at Keycloak, by
       # writing the row of the session themselves.
-      ZUKE_DATABASE_URL: postgres://zuke:zuke@db:5432/zuke
+      ZUKE_DATABASE_URL: postgres://zuke_app:zuke_app@db:5432/zuke
+      # The tests take away what they made, the records of their operations
+      # included, which only the owner can remove.
+      ZUKE_OWNER_DATABASE_URL: postgres://zuke:zuke@db:5432/zuke
       ZUKE_PUBLIC_URL: http://localhost:${ZUKE_SERVER_PORT:-5173}
       ZUKE_AUTH_ISSUER_URL: http://keycloak.localhost:${ZUKE_KEYCLOAK_PORT:-8180}/realms/zuke-dev
       ZUKE_AUTH_CLIENT_ID: zuke-dev

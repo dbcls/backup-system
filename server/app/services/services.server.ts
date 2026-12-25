@@ -10,6 +10,9 @@
  *
  * **Only an owner changes a service.** An administrator who is not an owner
  * reads it and does not get its token.
+ *
+ * **Every change here is recorded** (`events.server.ts`), in the transaction
+ * that makes it: registering, adding and removing an owner, a new token.
  */
 
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
@@ -18,6 +21,7 @@ import { newServiceToken } from "~/api/token.server"
 import type { Actor } from "~/auth/actor.server"
 import type { Db, Executor } from "~/db/client.server"
 import { run, scan, scanDirectory, service, serviceOwner } from "~/db/schema"
+import { actorOf, type EventActor, recordEvent } from "~/events.server"
 
 import { cleanAccountName } from "./names"
 
@@ -97,13 +101,19 @@ export async function findService(db: Executor, person: Person, id: string): Pro
   return { ...found, owners: owners?.owners ?? [], mine }
 }
 
+/** What a record says a service was called when the operation was done. */
+interface ServiceName {
+  id: string
+  label: string
+}
+
 /**
  * Registers a service, with the person who registers it as its first owner.
  * The id and the token are made here and nowhere else.
  */
 export async function createService(
   db: Db,
-  person: Pick<Actor, "sub" | "accountName">,
+  person: EventActor,
   input: { label: string, backup: boolean },
 ): Promise<string> {
   return db.transaction(async (tx) => {
@@ -116,6 +126,13 @@ export async function createService(
     // stands in for it, so that the row is still one that a person can read.
     const accountName = cleanAccountName(person.accountName) ?? person.sub
     await tx.insert(serviceOwner).values({ serviceId: created.id, accountName, keycloakSub: person.sub })
+    await recordEvent(tx, {
+      actor: actorOf(person),
+      action: "register-service",
+      subjectType: "service",
+      subjectId: created.id,
+      detail: { label: input.label, backup: input.backup },
+    })
     return created.id
   })
 }
@@ -129,10 +146,20 @@ export async function tokenOf(db: Executor, serviceId: string): Promise<string> 
 
 /**
  * Gives the service a new token. The one before stops working at once, and
- * every configuration file that has it has to be replaced.
+ * every configuration file that has it has to be replaced. The record says
+ * that it happened, and has neither token.
  */
-export async function reissueToken(db: Executor, serviceId: string): Promise<void> {
-  await db.update(service).set({ token: newServiceToken() }).where(eq(service.id, serviceId))
+export async function reissueToken(db: Db, actor: EventActor, one: ServiceName): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.update(service).set({ token: newServiceToken() }).where(eq(service.id, one.id))
+    await recordEvent(tx, {
+      actor: actorOf(actor),
+      action: "reissue-token",
+      subjectType: "service",
+      subjectId: one.id,
+      detail: { label: one.label },
+    })
+  })
 }
 
 export type OwnerOutcome = "added" | "already" | "removed" | "absent" | "last"
@@ -141,13 +168,23 @@ export type OwnerOutcome = "added" | "already" | "removed" | "absent" | "last"
  * Adds an owner by the name of their DDBJ account. The row has no `sub` until
  * they are signed in (`bindOwnerRows`).
  */
-export async function addOwner(db: Executor, serviceId: string, accountName: string): Promise<OwnerOutcome> {
-  const added = await db
-    .insert(serviceOwner)
-    .values({ serviceId, accountName })
-    .onConflictDoNothing({ target: [serviceOwner.serviceId, serviceOwner.accountName] })
-    .returning({ id: serviceOwner.id })
-  return added.length > 0 ? "added" : "already"
+export async function addOwner(db: Db, actor: EventActor, one: ServiceName, accountName: string): Promise<OwnerOutcome> {
+  return db.transaction(async (tx) => {
+    const added = await tx
+      .insert(serviceOwner)
+      .values({ serviceId: one.id, accountName })
+      .onConflictDoNothing({ target: [serviceOwner.serviceId, serviceOwner.accountName] })
+      .returning({ id: serviceOwner.id })
+    if (added.length === 0) return "already"
+    await recordEvent(tx, {
+      actor: actorOf(actor),
+      action: "add-owner",
+      subjectType: "service",
+      subjectId: one.id,
+      detail: { label: one.label, accountName },
+    })
+    return "added"
+  })
 }
 
 /**
@@ -158,21 +195,28 @@ export async function addOwner(db: Executor, serviceId: string, accountName: str
  * that still waits for its person does not count: nobody may ever sign in
  * under that name.
  */
-export async function removeOwner(db: Db, serviceId: string, ownerId: string): Promise<OwnerOutcome> {
+export async function removeOwner(db: Db, actor: EventActor, one: ServiceName, ownerId: string): Promise<OwnerOutcome> {
   if (!UUID.test(ownerId)) return "absent"
   return db.transaction(async (tx) => {
     // Every owner row of the service is locked, so two owners removing each
     // other at the same moment cannot both still see the other one there.
     const owners = await tx
-      .select({ id: serviceOwner.id, keycloakSub: serviceOwner.keycloakSub })
+      .select({ id: serviceOwner.id, accountName: serviceOwner.accountName, keycloakSub: serviceOwner.keycloakSub })
       .from(serviceOwner)
-      .where(eq(serviceOwner.serviceId, serviceId))
+      .where(eq(serviceOwner.serviceId, one.id))
       .for("update")
     const target = owners.find((owner) => owner.id === ownerId.toLowerCase())
     if (target === undefined) return "absent"
     const others = owners.filter((owner) => owner.id !== target.id && owner.keycloakSub !== null)
     if (target.keycloakSub !== null && others.length === 0) return "last"
-    await tx.delete(serviceOwner).where(and(eq(serviceOwner.serviceId, serviceId), eq(serviceOwner.id, target.id)))
+    await tx.delete(serviceOwner).where(and(eq(serviceOwner.serviceId, one.id), eq(serviceOwner.id, target.id)))
+    await recordEvent(tx, {
+      actor: actorOf(actor),
+      action: "remove-owner",
+      subjectType: "service",
+      subjectId: one.id,
+      detail: { label: one.label, accountName: target.accountName },
+    })
     return "removed"
   })
 }

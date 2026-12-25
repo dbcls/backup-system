@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { emptyDatabase } from "~/db/_empty.server"
 import { getDb } from "~/db/client.server"
+import { COMMAND_LINE_ACTOR } from "~/events.server"
 import Admins, { action, loader } from "~/routes/admins"
 import { action as accept } from "~/routes/admins-invite"
 
@@ -22,7 +23,7 @@ const OTHER = { sub: "other", accountName: "other", name: "Other" }
 beforeEach(async () => {
   vi.stubEnv("ZUKE_PUBLIC_URL", "https://zuke.example.jp")
   await emptyDatabase()
-  await grantAdmin(db, ADMIN)
+  await grantAdmin(db, COMMAND_LINE_ACTOR, ADMIN)
 })
 
 afterEach(() => {

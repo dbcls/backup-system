@@ -103,6 +103,12 @@ test("an administrator sees a service of somebody else without its token and can
   await expect(admin.getByRole("button", { name: "担当者に足す" })).toHaveCount(0)
   expect(await admin.content()).not.toContain(token)
 
+  // The administrator reads who registered the service; the owner does not read the record.
+  await admin.getByRole("link", { name: "操作の記録" }).click()
+  await expect(admin.getByRole("row").filter({ hasText: "サービスを登録" }).filter({ hasText: "管理者が見るサービス" })).toContainText("E2E Owner A (e2e-owner-a)")
+  expect((await owner.goto("/events"))?.status()).toBe(403)
+  await expect(owner.getByRole("link", { name: "操作の記録" })).toHaveCount(0)
+
   await ownerContext.close()
   await adminContext.close()
 })
@@ -129,6 +135,13 @@ test("an administrator invites somebody with a link, and the link works once", a
   await invited.goto(invitation)
   await invited.waitForURL("**/admins")
   await expect(invited.getByText("e2e-owner-b").first()).toBeVisible()
+
+  // The record says who was made an administrator, by whom, and that it came through a link.
+  await admin.goto("/events")
+  const granted = admin.getByRole("row").filter({ hasText: "管理者を追加" }).filter({ hasText: "e2e-owner-b" })
+  await expect(granted).toContainText("E2E Admin (e2e-admin)")
+  await expect(granted).toContainText("招待リンク")
+  expect((await invited.goto("/events"))?.status()).toBe(200)
 
   // The same link makes nobody else an administrator.
   const lateContext = await browser.newContext()

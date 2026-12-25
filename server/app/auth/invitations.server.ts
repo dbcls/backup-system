@@ -96,7 +96,7 @@ export async function acceptInvitation(
       .where(eq(adminInvitation.tokenHash, hashSessionToken(token)))
     if (made === undefined) return "unknown"
     const [maker] = await tx
-      .select({ sub: adminUser.keycloakSub })
+      .select({ sub: adminUser.keycloakSub, accountName: adminUser.accountName, name: adminUser.displayName })
       .from(adminUser)
       .where(eq(adminUser.keycloakSub, made.createdBySub))
       .for("key share")
@@ -124,7 +124,9 @@ export async function acceptInvitation(
 
     if (held !== undefined) return "already"
 
-    await grantAdmin(tx, person)
+    // The record names the maker of the invitation: they decided the grant,
+    // and not the person who followed the link.
+    await grantAdmin(tx, maker, person, { invitation: invitation.id })
     await tx
       .update(adminInvitation)
       .set({ usedAt: sql`now()`, usedBySub: person.sub })

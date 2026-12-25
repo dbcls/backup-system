@@ -74,17 +74,17 @@ export async function action({ request, params }: Route.ActionArgs) {
   }
   switch (form.get("intent")) {
     case "reissue-token":
-      await reissueToken(db, found.id)
+      await reissueToken(db, actor, found)
       return data({ ok: true as const, message: "token を発行し直しました。ホストの実行の設定を置き換えてください。" })
     case "add-owner": {
       const accountName = cleanAccountName(typed("accountName"))
       if (accountName === null) return refused("account-name")
-      if (await addOwner(db, found.id, accountName) === "already") return refused("already")
+      if (await addOwner(db, actor, found, accountName) === "already") return refused("already")
       return data({ ok: true as const, message: `${accountName} を担当者に足しました。` })
     }
     case "remove-owner": {
       const ownerId = typed("ownerId")
-      const outcome = await removeOwner(db, found.id, ownerId)
+      const outcome = await removeOwner(db, actor, found, ownerId)
       if (outcome === "absent" || outcome === "last") return refused(outcome)
       // Somebody who removed themselves may not see the service any more.
       if (await findService(db, actor, found.id) === null) return redirect("/")

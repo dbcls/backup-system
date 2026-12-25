@@ -15,8 +15,9 @@ import { grantAdmin } from "~/auth/admins.server"
 import { cookieName } from "~/auth/cookie"
 import { createSession } from "~/auth/session.server"
 import { cookiesAreSecure, loadConfig } from "~/config.server"
-import { closePool, getDb } from "~/db/client.server"
-import { adminInvitation, adminUser, service, serviceOwner, session } from "~/db/schema"
+import { closePool, getDb, getOwnerDb } from "~/db/client.server"
+import { adminInvitation, adminUser, event, service, serviceOwner, session } from "~/db/schema"
+import { COMMAND_LINE_ACTOR } from "~/events.server"
 
 export interface Person {
   sub: string
@@ -36,10 +37,10 @@ export async function signIn(context: BrowserContext, person: Person, baseURL: s
 }
 
 export async function makeAdmin(person: Person): Promise<void> {
-  await grantAdmin(getDb(), person)
+  await grantAdmin(getDb(), COMMAND_LINE_ACTOR, person)
 }
 
-/** Takes away the sessions, the administrators, the invitations and the services of the people of the tests. */
+/** Takes away the sessions, the administrators, the invitations, the services and the records of the people of the tests. */
 export async function removeEverythingOfTheTests(): Promise<void> {
   const db = getDb()
   const mine = "e2e-%"
@@ -48,6 +49,9 @@ export async function removeEverythingOfTheTests(): Promise<void> {
   await db.delete(adminInvitation).where(or(like(adminInvitation.createdBySub, mine), like(adminInvitation.usedBySub, mine)))
   await db.delete(adminUser).where(like(adminUser.keycloakSub, mine))
   await db.delete(session).where(like(session.keycloakSub, mine))
+  // The records of what the people of the tests did, and of what was done to
+  // them. Only the owner of the schema can remove a record.
+  await getOwnerDb().delete(event).where(or(like(event.actorSub, mine), like(event.subjectId, mine)))
 }
 
 export async function closeDatabase(): Promise<void> {

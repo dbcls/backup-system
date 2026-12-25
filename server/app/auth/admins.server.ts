@@ -14,6 +14,7 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm"
 
 import type { Db, Executor } from "~/db/client.server"
 import { adminInvitation, adminUser } from "~/db/schema"
+import { actorOf, COMMAND_LINE_ACTOR, type EventActor, recordEvent } from "~/events.server"
 import { normalizeAccountName } from "~/services/names"
 
 import { signedInAs } from "./session.server"
@@ -48,40 +49,69 @@ export async function listAdmins(db: Executor): Promise<AdminRecord[]> {
     .orderBy(asc(adminUser.createdAt))
 }
 
-/** False when the subject was already an administrator; nothing changes then. */
+/**
+ * Makes the subject an administrator and records who decided it, in one
+ * transaction. False when the subject was already an administrator; nothing
+ * changes and nothing is recorded then.
+ *
+ * `detail` is what else the record says: the invitation that the grant came
+ * through, for one.
+ */
 export async function grantAdmin(
   db: Executor,
+  actor: EventActor,
   subject: { sub: string, accountName: string, name: string },
+  detail: Record<string, unknown> = {},
 ): Promise<boolean> {
-  const inserted = await db
-    .insert(adminUser)
-    .values({ keycloakSub: subject.sub, accountName: subject.accountName, displayName: subject.name })
-    .onConflictDoNothing({ target: adminUser.keycloakSub })
-    .returning({ sub: adminUser.keycloakSub })
-  return inserted.length > 0
+  return db.transaction(async (tx) => {
+    const inserted = await tx
+      .insert(adminUser)
+      .values({ keycloakSub: subject.sub, accountName: subject.accountName, displayName: subject.name })
+      .onConflictDoNothing({ target: adminUser.keycloakSub })
+      .returning({ sub: adminUser.keycloakSub })
+    if (inserted.length === 0) return false
+    await recordEvent(tx, {
+      actor,
+      action: "grant-admin",
+      subjectType: "admin",
+      subjectId: subject.sub,
+      detail: { accountName: subject.accountName, name: subject.name, ...detail },
+    })
+    return true
+  })
 }
 
 /** False when the subject was not an administrator; nothing changes then. */
-export async function revokeAdmin(db: Db, sub: string): Promise<boolean> {
-  return db.transaction((tx) => removeAdmin(tx, sub))
+export async function revokeAdmin(db: Db, actor: EventActor, sub: string): Promise<boolean> {
+  return db.transaction((tx) => removeAdmin(tx, actor, sub))
 }
 
 /**
+ * The removal itself, inside a transaction that the caller holds, with its
+ * record.
+ *
  * The invitations the removed administrator made and nobody has used are
  * deleted with them. An invitation grants what its maker could grant, and
  * somebody removed could otherwise keep a link and use it to come back.
  */
-async function removeAdmin(tx: Executor, sub: string): Promise<boolean> {
-  const removed = await tx
+async function removeAdmin(tx: Executor, actor: EventActor, sub: string): Promise<boolean> {
+  const [removed] = await tx
     .delete(adminUser)
     .where(eq(adminUser.keycloakSub, sub))
-    .returning({ sub: adminUser.keycloakSub })
+    .returning({ accountName: adminUser.accountName, name: adminUser.displayName })
 
-  if (removed.length === 0) return false
+  if (removed === undefined) return false
 
   await tx
     .delete(adminInvitation)
     .where(and(eq(adminInvitation.createdBySub, sub), isNull(adminInvitation.usedAt)))
+  await recordEvent(tx, {
+    actor,
+    action: "revoke-admin",
+    subjectType: "admin",
+    subjectId: sub,
+    detail: { accountName: removed.accountName, name: removed.name },
+  })
   return true
 }
 
@@ -96,7 +126,7 @@ async function removeAdmin(tx: Executor, sub: string): Promise<boolean> {
  */
 export async function revokeAdminOnScreen(
   db: Db,
-  actor: { sub: string },
+  actor: EventActor,
   sub: string,
 ): Promise<"revoked" | "absent" | "self" | "last"> {
   if (sub === actor.sub) return "self"
@@ -106,7 +136,7 @@ export async function revokeAdminOnScreen(
     const held = await tx.select({ sub: adminUser.keycloakSub }).from(adminUser).for("update")
     if (!held.some((row) => row.sub === sub)) return "absent"
     if (held.length <= 1) return "last"
-    await removeAdmin(tx, sub)
+    await removeAdmin(tx, actorOf(actor), sub)
     return "revoked"
   })
 }
@@ -151,7 +181,7 @@ export async function grantAdminByAccountName(db: Executor, typed: string): Prom
   const [person] = people
   if (person === undefined) return { outcome: "not-signed-in" }
   if (people.length > 1) return { outcome: "ambiguous", subs: people.map((one) => one.sub) }
-  const granted = await grantAdmin(db, { sub: person.sub, accountName, name: person.name })
+  const granted = await grantAdmin(db, COMMAND_LINE_ACTOR, { sub: person.sub, accountName, name: person.name })
   return { outcome: granted ? "granted" : "already", sub: person.sub }
 }
 
@@ -169,7 +199,7 @@ export async function revokeAdminByAccountName(db: Db, typed: string): Promise<s
       .from(adminUser)
       .where(eq(adminUser.accountName, accountName))
       .for("update")
-    for (const row of found) await removeAdmin(tx, row.sub)
+    for (const row of found) await removeAdmin(tx, COMMAND_LINE_ACTOR, row.sub)
     return found.map((row) => row.sub)
   })
 }

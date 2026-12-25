@@ -1,4 +1,5 @@
 export * from "./auth"
+export * from "./event"
 export * from "./run"
 export * from "./scan"
 export * from "./service"

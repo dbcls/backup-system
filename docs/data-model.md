@@ -15,16 +15,29 @@ Zuke server が、Postgres のどの表に何を保存するかと、`zuke` か�
 | `scan_directory` | scan の結果の中の directory 1 つ | scan の結果と、結果の中の行の番号 |
 | `run` | `zuke run` の 1 回の起動 | サービスと、`zuke run` が作った `<id>` |
 | `host_config` | `zuke run` が送ってきた、ホストの実行の設定の写し 1 つ | サービスと、ホストの名前 |
+| `event` | 操作の記録 1 つ | `id` |
 
 - `service` の `id` は、Postgres が作る UUID である。実行の設定の `service.id` と、保存先の置き場の名前に使うので、登録の後は変えない。
 - Zuke server は、サービスの状態 ([screens.md](screens.md) の「サービスの一覧」) を、列に保存しない。画面を表示するたびに、`service` と `run` の行から状態を決める。状態の列を別に保存すると、開始と結果が届く順が入れ替わったときに、`run` の行と食い違うためである。
 - Zuke server は、`service` の行を消さない。担当者がサービスを終了にしたときは、終了にした時刻を行に書く。終了にしたサービスが保存先で使っている大きさを、保存先の一覧に表示し続けるためである。
+- Zuke server が DB に接続する role は、schema を持つ role と別である。schema を持つ role は、migration と、権限の設定と、テストだけが使う。`event` を書き換えられないことを、role の権限で保証するためである (下の「操作の記録」)。
 
 ## 人
 
 - Zuke server は、cookie の値と招待リンクの値を、hash にして保存する。DB を読めた人が、ログインした人になりすますことも、招待リンクを使うこともできないようにするためである。
 - Zuke server は、管理者かどうかと担当者かどうかを、request のたびに `admin_user` と `service_owner` の行を読んで決め、cookie には入れない。管理者か担当者から外した人が、次の request から見られなくなるようにするためである。
 - 担当者が、DDBJ account の名前を入力して担当者を足すと、Zuke server は、名前だけを書いた `service_owner` の行を作る。その名前の人がログインして request を送ったときに、Zuke server は、行に Keycloak の `sub` を書き、その後は `sub` だけで照合する。DDBJ account の名前が変わっても、担当者のままにするためである。名前は、小文字に揃えて比べる。
+
+## 操作の記録
+
+Zuke server は、誰が見られるかと、誰が結果を送れるかを変えた操作を、`event` に残す。残す操作は、管理者の追加と削除、サービスの登録、担当者の追加と削除、token の発行し直しである。操作の一覧は `server/app/db/schema/event.ts` にある。ログインと、`zuke` から届いた request は、`event` に残さない。`zuke` から届いた request は、`scan` と `run` の行そのものが記録である。
+
+- Zuke server は、記録を、変更と同じ transaction で書き、何も変えなかった操作は記録しない。記録と、記録が表す状態が、食い違わないようにするためである。
+- 記録には、操作した人の `sub` と、そのときの名前を書く。招待リンクで管理者になった記録の操作者は、招待リンクを作った管理者である。追加を決めたのは、招待リンクを作った管理者のためである。CLI の操作の操作者は、人を指さない予約の値である。
+- 記録には、対象の行への外部キーを張らず、対象の `id` と、そのときの名前を書く。対象の行が消えても、何が対象だったかが分かるようにするためである。
+- token の値は、記録に書かない。
+- 追記だけであることは、DB の role で保証する。Zuke server が接続する role には、`event` の INSERT と SELECT だけを与える。どの表にも、権限を 1 つずつ与えるので、Zuke server はどの表も TRUNCATE できない (`server/app/db/grants.server.ts`)。DB に直接実行した SQL の変更は、記録に残らない。
+- 記録は書き換えないので、詳細の key の名前を変えたときは、読む側が、変える前の key も読む。
 
 ## サービスと token
 

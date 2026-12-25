@@ -7,8 +7,8 @@
 import { inArray } from "drizzle-orm"
 import { afterAll, describe, expect, it } from "vitest"
 
-import { closePool, getDb } from "~/db/client.server"
-import { service } from "~/db/schema"
+import { closePool, getDb, getOwnerDb } from "~/db/client.server"
+import { event, service } from "~/db/schema"
 
 const APP = process.env.ZUKE_PUBLIC_URL ?? ""
 
@@ -19,7 +19,11 @@ const APP = process.env.ZUKE_PUBLIC_URL ?? ""
 const registered: string[] = []
 
 afterAll(async () => {
-  if (registered.length > 0) await getDb().delete(service).where(inArray(service.id, registered))
+  if (registered.length > 0) {
+    await getDb().delete(service).where(inArray(service.id, registered))
+    // Only the owner of the schema can remove a record of an operation.
+    await getOwnerDb().delete(event).where(inArray(event.subjectId, registered))
+  }
   await closePool()
 })
 

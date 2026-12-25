@@ -8,9 +8,9 @@
 import { holdTestDatabase, testDatabaseUrl } from "./app/db/test-database"
 
 export default async function setup(): Promise<() => Promise<void>> {
-  const configured = process.env.ZUKE_DATABASE_URL
+  const configured = process.env.ZUKE_OWNER_DATABASE_URL
   if (configured === undefined || configured === "") {
-    throw new Error("ZUKE_DATABASE_URL is required to run the database tests")
+    throw new Error("ZUKE_OWNER_DATABASE_URL is required to run the database tests")
   }
   return holdTestDatabase(testDatabaseUrl(configured))
 }

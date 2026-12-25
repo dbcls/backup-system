@@ -76,6 +76,7 @@ export default function App({ loaderData }: Route.ComponentProps) {
                 <>
                   <span>{actor.accountName === "" ? actor.name : `${actor.name} (${actor.accountName})`}</span>
                   {actor.isAdmin && <Link className="underline" to="/admins">管理者</Link>}
+                  {actor.isAdmin && <Link className="underline" to="/events">操作の記録</Link>}
                   <form method="post" action="/auth/logout">
                     <button className="rounded border px-2 py-1">ログアウト</button>
                   </form>

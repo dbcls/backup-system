@@ -14,4 +14,5 @@ export default [
   route("services/:id/plan", "routes/service-plan.tsx"),
   route("admins", "routes/admins.tsx"),
   route("admins/invite", "routes/admins-invite.tsx"),
+  route("events", "routes/events.tsx"),
 ] satisfies RouteConfig

@@ -5,6 +5,7 @@ import { serviceOfRequest } from "~/api/token.server"
 import { grantAdmin } from "~/auth/admins.server"
 import { createSession, sessionCookie } from "~/auth/session.server"
 import { getDb } from "~/db/client.server"
+import { COMMAND_LINE_ACTOR } from "~/events.server"
 import { emptyDatabase } from "~/db/_empty.server"
 import { addOwner, createService, findService, tokenOf } from "~/services/services.server"
 
@@ -66,7 +67,7 @@ let serviceId: string
 beforeEach(async () => {
   vi.stubEnv("ZUKE_PUBLIC_URL", "https://zuke.example.jp")
   await emptyDatabase()
-  await grantAdmin(db, ADMIN)
+  await grantAdmin(db, COMMAND_LINE_ACTOR, ADMIN)
   serviceId = await createService(db, ALICE, { label: "of alice", backup: true })
 })
 
@@ -227,7 +228,7 @@ describe("the pages of a service, for an owner", () => {
   })
 
   it("goes to the front page after an owner removes themselves", async () => {
-    await addOwner(db, serviceId, "bob")
+    await addOwner(db, ALICE, { id: serviceId, label: "of alice" }, "bob")
     const bobCookie = await signedIn(BOB)
     await ask("/", bobCookie)
     const [alice] = (await findService(db, { ...ADMIN, isAdmin: true }, serviceId))?.owners ?? []

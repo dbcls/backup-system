@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { getDb } from "~/db/client.server"
+import { COMMAND_LINE_ACTOR } from "~/events.server"
 import { emptyDatabase } from "~/db/_empty.server"
 import * as s from "~/db/schema"
 
@@ -66,7 +67,7 @@ describe("リクエストごとの主体の導出", () => {
 
   it("admin は isAdmin になる", async () => {
     const token = await createSession(db, PERSON)
-    await grantAdmin(db, PERSON)
+    await grantAdmin(db, COMMAND_LINE_ACTOR, PERSON)
 
     const actor = await readActor(requestFor(token))
     expect(actor?.isAdmin).toBe(true)
@@ -81,10 +82,10 @@ describe("リクエストごとの主体の導出", () => {
 
   it("admin を外すと、同じ cookie の次のリクエストから反映される", async () => {
     const token = await createSession(db, PERSON)
-    await grantAdmin(db, PERSON)
+    await grantAdmin(db, COMMAND_LINE_ACTOR, PERSON)
     expect((await readActor(requestFor(token)))?.isAdmin).toBe(true)
 
-    await revokeAdmin(db, PERSON.sub)
+    await revokeAdmin(db, COMMAND_LINE_ACTOR, PERSON.sub)
 
     const after = await readActor(requestFor(token))
     expect(after?.isAdmin).toBe(false)
@@ -101,7 +102,7 @@ describe("管理者の最後に使った日時", () => {
 
   it("セッションを使った admin は、最後に使った日時と今の名前が一覧に残る", async () => {
     const token = await sessionFromYesterday()
-    await grantAdmin(db, { sub: PERSON.sub, accountName: "old", name: "old" })
+    await grantAdmin(db, COMMAND_LINE_ACTOR, { sub: PERSON.sub, accountName: "old", name: "old" })
 
     await readActor(requestFor(token))
 
@@ -113,7 +114,7 @@ describe("管理者の最後に使った日時", () => {
 
   it("直前に使ったばかりのセッションでは書き込まない", async () => {
     const token = await createSession(db, PERSON)
-    await grantAdmin(db, { sub: PERSON.sub, accountName: "old", name: "old" })
+    await grantAdmin(db, COMMAND_LINE_ACTOR, { sub: PERSON.sub, accountName: "old", name: "old" })
 
     await readActor(requestFor(token))
 
@@ -186,7 +187,7 @@ describe("認可の 3 通りの応答", () => {
 
   it("admin には主体を返す", async () => {
     const token = await createSession(db, PERSON)
-    await grantAdmin(db, PERSON)
+    await grantAdmin(db, COMMAND_LINE_ACTOR, PERSON)
 
     expect((await requireAdmin(requestFor(token))).sub).toBe(PERSON.sub)
   })
@@ -202,12 +203,12 @@ describe("1 回のリクエストの中での主体の導出", () => {
 
   it("読むだけのリクエストでは、root と route の導出が同じ結果を 1 回の読み取りで得る", async () => {
     const token = await createSession(db, PERSON)
-    await grantAdmin(db, PERSON)
+    await grantAdmin(db, COMMAND_LINE_ACTOR, PERSON)
 
     await withinOneRequest(async () => {
       const first = await readActor(requestWith(token, "GET"))
       // What a second read would see differently, had it gone to the database.
-      await revokeAdmin(db, PERSON.sub)
+      await revokeAdmin(db, COMMAND_LINE_ACTOR, PERSON.sub)
       const second = await requireActor(requestWith(token, "GET"))
       const third = await requireAdmin(requestWith(token, "GET"))
       expect(first?.isAdmin).toBe(true)
@@ -228,10 +229,10 @@ describe("1 回のリクエストの中での主体の導出", () => {
 
   it("次のリクエストは読み直すので、admin から外すと次のリクエストから反映される", async () => {
     const token = await createSession(db, PERSON)
-    await grantAdmin(db, PERSON)
+    await grantAdmin(db, COMMAND_LINE_ACTOR, PERSON)
 
     const before = await withinOneRequest(() => readActor(requestWith(token, "GET")))
-    await revokeAdmin(db, PERSON.sub)
+    await revokeAdmin(db, COMMAND_LINE_ACTOR, PERSON.sub)
     const after = await withinOneRequest(() => readActor(requestWith(token, "GET")))
 
     expect(before?.isAdmin).toBe(true)
@@ -240,13 +241,13 @@ describe("1 回のリクエストの中での主体の導出", () => {
 
   it("書き込みのリクエストでは毎回読むので、action が外した権限を同じリクエストの loader が見る", async () => {
     const token = await createSession(db, PERSON)
-    await grantAdmin(db, PERSON)
+    await grantAdmin(db, COMMAND_LINE_ACTOR, PERSON)
 
     await withinOneRequest(async () => {
       for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
-        await grantAdmin(db, PERSON)
+        await grantAdmin(db, COMMAND_LINE_ACTOR, PERSON)
         expect((await readActor(requestWith(token, method)))?.isAdmin, method).toBe(true)
-        await revokeAdmin(db, PERSON.sub)
+        await revokeAdmin(db, COMMAND_LINE_ACTOR, PERSON.sub)
         expect((await readActor(requestWith(token, method)))?.isAdmin, method).toBe(false)
       }
     })
