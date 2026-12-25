@@ -323,6 +323,98 @@ func TestResolve_Sources_ReturnsDirectoriesAfterSymbolicLinks(t *testing.T) {
 	}
 }
 
+func TestWalk_DirectoryBecomesSymbolicLinkDuringWalk_ReportsNothingOfTheTarget(t *testing.T) {
+	t.Parallel()
+	outside := t.TempDir()
+	write(t, filepath.Join(outside, "secret"), strings.Repeat("x", 100))
+	write(t, filepath.Join(outside, "only-outside"), "x")
+	mkdir(t, filepath.Join(outside, "sub"))
+	write(t, filepath.Join(outside, "sub", "deep"), strings.Repeat("y", 200))
+	for name, target := range map[string]string{"absolute link": outside, "relative link": ""} {
+		root := t.TempDir()
+		mkdir(t, filepath.Join(root, "d", "sub"))
+		write(t, filepath.Join(root, "d", "secret"), "in")
+		write(t, filepath.Join(root, "d", "sub", "deep"), "in")
+		// This name sorts between the directory and the entries under it, so
+		// the walker reports it after it read the list of the directory.
+		write(t, filepath.Join(root, "d-x"), "x")
+		if target == "" {
+			var err error
+			if target, err = filepath.Rel(root, outside); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		var got []string
+		err := source.Walk(context.Background(), []source.Source{{Name: "s", Path: root}}, func(e *snapshot.Entry, _ error) error {
+			got = append(got, e.Path)
+			if e.Path != "s/d-x" {
+				return nil
+			}
+			// Another process replaces the directory with a link to a
+			// directory outside the source.
+			if err := os.Rename(filepath.Join(root, "d"), filepath.Join(root, "moved")); err != nil {
+				return err
+			}
+
+			return os.Symlink(target, filepath.Join(root, "d"))
+		})
+		if err != nil {
+			t.Fatalf("%s: Walk returned an error: %v", name, err)
+		}
+		if want := []string{"s", "s/d", "s/d-x"}; !slices.Equal(got, want) {
+			t.Errorf("%s: Walk reported %q, want %q without the entries of the target of the link", name, got, want)
+		}
+	}
+}
+
+func TestWalk_SymbolicLinkToDirectory_IsReportedAndNotFollowed(t *testing.T) {
+	t.Parallel()
+	outside := t.TempDir()
+	write(t, filepath.Join(outside, "secret"), "outside")
+	root := t.TempDir()
+	mkdir(t, filepath.Join(root, "real"))
+	write(t, filepath.Join(root, "real", "a"), "a")
+	if err := os.Symlink(outside, filepath.Join(root, "link-out")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real", filepath.Join(root, "link-in")); err != nil {
+		t.Fatal(err)
+	}
+
+	results := walk(t, source.Source{Name: "s", Path: root})
+
+	want := []string{"s", "s/link-in", "s/link-out", "s/real", "s/real/a"}
+	if got := paths(results); !slices.Equal(got, want) {
+		t.Fatalf("Walk reported %q, want %q", got, want)
+	}
+	if e := find(t, results, "s/link-out").entry; e.Type != snapshot.TypeSymlink || e.Target != outside {
+		t.Errorf("the entry of the link is %+v", e)
+	}
+	if e := find(t, results, "s/link-in").entry; e.Type != snapshot.TypeSymlink || e.Target != "real" {
+		t.Errorf("the entry of the link is %+v", e)
+	}
+}
+
+func TestWalk_LongTargetOfSymbolicLink_ReportsWholeTarget(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	// The target is longer than the first buffer of the walker.
+	for _, size := range []int{255, 256, 257, 1000, 4000} {
+		target := strings.Repeat("t", size)
+		if err := os.Symlink(target, filepath.Join(root, "link")); err != nil {
+			t.Fatal(err)
+		}
+		results := walk(t, source.Source{Name: "s", Path: root})
+		if e := find(t, results, "s/link"); e.readErr != nil || e.entry.Target != target {
+			t.Errorf("a target of %d bytes: Walk reported %d bytes and the error %v", size, len(e.entry.Target), e.readErr)
+		}
+		if err := os.Remove(filepath.Join(root, "link")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestWalk_SourceIsNotDirectory_ReturnsError(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()

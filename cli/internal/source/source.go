@@ -28,6 +28,11 @@ import (
 // file system, and an account without privileges cannot restore them.
 const userXattrPrefix = "user."
 
+// procFD is the directory that has one name for each open file of the
+// process. The walker uses the names to read the extended attributes and the
+// list of a file that it opened without following a symbolic link.
+const procFD = "/proc/self/fd"
+
 // Source is one directory to walk.
 type Source struct {
 	// Name is the first part of the path of each entry.
@@ -72,7 +77,15 @@ type Func func(e *snapshot.Entry, readErr error) error
 // Walk returns an error when a source is not a directory, when fn returns an
 // error, or when ctx is done. A file or a directory that Walk cannot read is
 // not an error of Walk: fn receives it with readErr.
+//
+// Walk never follows a symbolic link under a source. It opens each entry
+// relative to the open directory above the entry, so that a directory that
+// another process replaces with a symbolic link during the walk cannot lead
+// Walk out of the source.
 func Walk(ctx context.Context, sources []Source, fn Func) error {
+	if _, err := os.Stat(procFD); err != nil {
+		return fmt.Errorf("zuke needs %s to read the files of a source: %w", procFD, err)
+	}
 	w := &walker{
 		ctx:    ctx,
 		fn:     fn,
@@ -98,14 +111,14 @@ func Walk(ctx context.Context, sources []Source, fn Func) error {
 		nodes = append(nodes, node{
 			name:    src.Name,
 			path:    src.Name,
-			osPath:  resolved,
+			root:    resolved,
 			isDir:   true,
-			info:    info,
+			typ:     fs.ModeDir,
 			exclude: src.Exclude,
 		})
 	}
 
-	return w.walkNodes(nodes)
+	return w.walkNodes(nil, nodes)
 }
 
 type inode struct {
@@ -125,16 +138,19 @@ type walker struct {
 
 // node is one file or directory that the walker found.
 type node struct {
+	// name is the name in the directory above the node. For a source
+	// directory, name is the name of the source.
 	name string
 	// path is the path of the entry. It starts with the name of the source.
-	path   string
-	osPath string
+	path string
+	// root is the path of the host for a source directory. It is empty for
+	// the nodes under a source directory.
+	root string
 	// rel is the path under the source directory. It is empty for the source
 	// directory itself.
 	rel   string
 	isDir bool
-	// info is set for a source directory, which Walk reads before the walk.
-	info    fs.FileInfo
+	// typ is the type that the list of the directory above the node has.
 	typ     fs.FileMode
 	exclude *exclude.Matcher
 }
@@ -149,24 +165,32 @@ type step struct {
 	descend bool
 }
 
-// walkNodes reports the nodes of one directory and the entries under them.
-func (w *walker) walkNodes(nodes []node) error {
-	steps := make([]step, 0, len(nodes))
+// steps returns the actions for the nodes of one directory in the order of
+// the snapshot file.
+func steps(nodes []node) []step {
+	out := make([]step, 0, len(nodes))
 	for i := range nodes {
 		stored := storedname.Encode(nodes[i].name)
-		steps = append(steps, step{key: stored, node: i})
+		out = append(out, step{key: stored, node: i})
 		if nodes[i].isDir {
-			steps = append(steps, step{key: stored + "/", node: i, descend: true})
+			out = append(out, step{key: stored + "/", node: i, descend: true})
 		}
 	}
-	slices.SortFunc(steps, func(a, b step) int { return strings.Compare(a.key, b.key) })
+	slices.SortFunc(out, func(a, b step) int { return strings.Compare(a.key, b.key) })
 
+	return out
+}
+
+// walkNodes reports the nodes of one directory and the entries under them.
+// parent is the open directory that has the nodes. parent is nil for the
+// source directories.
+func (w *walker) walkNodes(parent *os.File, nodes []node) error {
 	// children has the list of a directory from the time the walker reports
 	// the directory to the time the walker walks the entries under it.
 	// The walker must read the list first, because the entry of the directory
 	// tells whether the list is readable.
 	children := map[int][]node{}
-	for _, st := range steps {
+	for _, st := range steps(nodes) {
 		if err := w.ctx.Err(); err != nil {
 			return err
 		}
@@ -177,24 +201,27 @@ func (w *walker) walkNodes(nodes []node) error {
 			if !ok {
 				continue
 			}
-			if err := w.walkNodes(list); err != nil {
+			if err := w.descend(parent, n, list); err != nil {
 				return err
 			}
 
 			continue
 		}
-		e, readErr := w.entry(n)
+		e, f, readErr := w.entry(parent, n)
 		if e == nil {
 			// The file went away after the walker read the list.
 			continue
 		}
-		if n.isDir && readErr == nil {
-			list, err := readDir(n)
-			if err != nil {
-				readErr = err
-			} else {
-				children[st.node] = list
+		if f != nil {
+			if n.isDir && readErr == nil {
+				list, err := readDir(f, n)
+				if err != nil {
+					readErr = err
+				} else {
+					children[st.node] = list
+				}
 			}
+			_ = f.Close()
 		}
 		if readErr != nil {
 			e.Problem = snapshot.ProblemUnreadable
@@ -207,11 +234,81 @@ func (w *walker) walkNodes(nodes []node) error {
 	return nil
 }
 
-// readDir returns the nodes under a directory, without the excluded ones.
-func readDir(parent *node) ([]node, error) {
-	entries, err := os.ReadDir(parent.osPath)
+// descend walks the entries under the directory of a node.
+//
+// The walker does not keep a directory open between the report and the walk
+// of the entries under it, so descend opens the directory again. When the
+// name is not a directory any more, the entries under it are gone.
+func (w *walker) descend(parent *os.File, n *node, list []node) error {
+	dir, err := w.open(parent, n, unix.O_PATH|unix.O_DIRECTORY)
+	switch {
+	case err == nil:
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, unix.ENOTDIR), errors.Is(err, unix.ELOOP):
+		return nil
+	default:
+		// The walker cannot reach the entries, so it cannot tell whether
+		// they still exist.
+		for _, st := range steps(list) {
+			if st.descend {
+				continue
+			}
+			child := &list[st.node]
+			e := &snapshot.Entry{Path: child.path, Type: typeOf(child.typ), Problem: snapshot.ProblemUnreadable}
+			if fnErr := w.fn(e, err); fnErr != nil {
+				return fnErr
+			}
+		}
+
+		return nil
+	}
+	defer func() { _ = dir.Close() }()
+
+	return w.walkNodes(dir, list)
+}
+
+// open opens the file of a node without following a symbolic link.
+// The file is relative to the open directory above the node.
+func (w *walker) open(parent *os.File, n *node, flags int) (*os.File, error) {
+	flags |= unix.O_NOFOLLOW | unix.O_CLOEXEC
+	var fd int
+	var err error
+	for {
+		if parent == nil {
+			fd, err = unix.Open(n.root, flags, 0)
+		} else {
+			fd, err = unix.Openat(int(parent.Fd()), n.name, flags, 0) //nolint:gosec // A file descriptor fits in an int.
+		}
+		if !errors.Is(err, unix.EINTR) {
+			break
+		}
+	}
 	if err != nil {
-		return nil, err
+		return nil, &fs.PathError{Op: "open", Path: n.path, Err: err}
+	}
+
+	return os.NewFile(uintptr(fd), n.path), nil //nolint:gosec // A file descriptor is not negative.
+}
+
+// procPath returns a path of the host for an open file. A call that takes
+// this path works on the file itself, also when another process moved the
+// file or replaced its name.
+func procPath(f *os.File) string {
+	return procFD + "/" + strconv.Itoa(int(f.Fd())) //nolint:gosec // A file descriptor fits in an int.
+}
+
+// readDir returns the nodes under an open directory, without the excluded
+// ones.
+func readDir(f *os.File, parent *node) ([]node, error) {
+	// f gives no permission to read, so the walker opens the same directory
+	// again for the list.
+	dir, err := os.OpenFile(procPath(f), os.O_RDONLY|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: parent.path, Err: errors.Unwrap(err)}
+	}
+	defer func() { _ = dir.Close() }()
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		return nil, &fs.PathError{Op: "readdir", Path: parent.path, Err: errors.Unwrap(err)}
 	}
 	nodes := make([]node, 0, len(entries))
 	for _, de := range entries {
@@ -225,7 +322,6 @@ func readDir(parent *node) ([]node, error) {
 		nodes = append(nodes, node{
 			name:    de.Name(),
 			path:    parent.path + "/" + de.Name(),
-			osPath:  filepath.Join(parent.osPath, de.Name()),
 			rel:     rel,
 			isDir:   de.IsDir(),
 			typ:     de.Type(),
@@ -236,19 +332,23 @@ func readDir(parent *node) ([]node, error) {
 	return nodes, nil
 }
 
-// entry builds the entry of a node.
-// entry returns nil when the file does not exist any more.
-func (w *walker) entry(n *node) (*snapshot.Entry, error) {
-	info := n.info
-	if info == nil {
-		var err error
-		info, err = os.Lstat(n.osPath)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
-		if err != nil {
-			return &snapshot.Entry{Path: n.path, Type: typeOf(n.typ)}, err
-		}
+// entry builds the entry of a node and returns the open file of the node.
+// The open file gives no permission to read or to write.
+// entry returns a nil entry when the file does not exist any more, and a nil
+// file when it could not open the file. The caller closes the file.
+func (w *walker) entry(parent *os.File, n *node) (*snapshot.Entry, *os.File, error) {
+	f, err := w.open(parent, n, unix.O_PATH)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return &snapshot.Entry{Path: n.path, Type: typeOf(n.typ)}, nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+
+		return &snapshot.Entry{Path: n.path, Type: typeOf(n.typ)}, nil, err
 	}
 	e := &snapshot.Entry{
 		Path:  n.path,
@@ -275,19 +375,38 @@ func (w *walker) entry(n *node) (*snapshot.Entry, error) {
 	}
 	var readErr error
 	if e.Type == snapshot.TypeSymlink {
-		target, err := os.Readlink(n.osPath)
+		target, err := readlink(f)
 		if err != nil {
-			readErr = err
+			readErr = &fs.PathError{Op: "readlink", Path: n.path, Err: err}
 		}
 		e.Target = target
 	}
-	xattrs, err := userXattrs(n.osPath)
-	if err != nil && readErr == nil {
-		readErr = err
+	// Only a regular file and a directory can have extended attributes of
+	// the user namespace.
+	if e.Type == snapshot.TypeFile || e.Type == snapshot.TypeDir {
+		xattrs, err := userXattrs(procPath(f))
+		if err != nil && readErr == nil {
+			readErr = err
+		}
+		e.Xattrs = xattrs
 	}
-	e.Xattrs = xattrs
 
-	return e, readErr
+	return e, f, readErr
+}
+
+// readlink returns the target of an open symbolic link.
+func readlink(f *os.File) (string, error) {
+	for size := 256; ; size *= 2 {
+		buf := make([]byte, size)
+		// An empty path means the open file itself.
+		n, err := unix.Readlinkat(int(f.Fd()), "", buf) //nolint:gosec // A file descriptor fits in an int.
+		if err != nil {
+			return "", err
+		}
+		if n < size {
+			return string(buf[:n]), nil
+		}
+	}
 }
 
 func typeOf(mode fs.FileMode) snapshot.Type {
@@ -353,7 +472,7 @@ func (w *walker) groupName(gid uint32) string {
 }
 
 // userXattrs returns the extended attributes of the user namespace.
-// userXattrs does not follow a symbolic link.
+// path is the name of an open file in procFD.
 func userXattrs(path string) (map[string][]byte, error) {
 	names, err := listXattrs(path)
 	if err != nil {
@@ -387,7 +506,7 @@ const xattrAttempts = 4
 
 func listXattrs(path string) ([]string, error) {
 	for range xattrAttempts {
-		size, err := unix.Llistxattr(path, nil)
+		size, err := unix.Listxattr(path, nil)
 		if err != nil {
 			if xattrsUnsupported(err) {
 				return nil, nil
@@ -399,7 +518,7 @@ func listXattrs(path string) ([]string, error) {
 			return nil, nil
 		}
 		buf := make([]byte, size)
-		n, err := unix.Llistxattr(path, buf)
+		n, err := unix.Listxattr(path, buf)
 		if errors.Is(err, unix.ERANGE) {
 			continue
 		}
@@ -425,7 +544,7 @@ func listXattrs(path string) ([]string, error) {
 
 func getXattr(path, name string) ([]byte, error) {
 	for range xattrAttempts {
-		size, err := unix.Lgetxattr(path, name, nil)
+		size, err := unix.Getxattr(path, name, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -433,7 +552,7 @@ func getXattr(path, name string) ([]byte, error) {
 			return []byte{}, nil
 		}
 		buf := make([]byte, size)
-		n, err := unix.Lgetxattr(path, name, buf)
+		n, err := unix.Getxattr(path, name, buf)
 		if errors.Is(err, unix.ERANGE) {
 			continue
 		}
