@@ -65,15 +65,129 @@ services:
       start_period: 5s
     init: true
 
+  # The database of the Zuke server. Not published: every command that needs a
+  # connection runs in a container.
+  db:
+    image: docker.io/library/postgres:18.7-trixie
+    environment:
+      POSTGRES_USER: zuke
+      POSTGRES_PASSWORD: zuke
+      POSTGRES_DB: zuke
+    volumes:
+      # Postgres 18 images keep the cluster in a major-version subdirectory, so
+      # the mount goes one level above what earlier versions used.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zuke -d zuke"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    init: true
+
+  # A Keycloak for development, with the realm, the client and the users of
+  # docker/keycloak/realm.json. The browser and the server container must reach
+  # it at the same address, because the address is the issuer of the tokens.
+  # A browser resolves keycloak.localhost to the loopback of the host, where
+  # the port is published. The server container resolves the same name to this
+  # container through the alias. The port is therefore the same on both sides.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command:
+      - start-dev
+      - --import-realm
+      - --http-port=${ZUKE_KEYCLOAK_PORT:-8180}
+      - --health-enabled=true
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    volumes:
+      - ./docker/keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+    ports:
+      - "127.0.0.1:${ZUKE_KEYCLOAK_PORT:-8180}:${ZUKE_KEYCLOAK_PORT:-8180}"
+    networks:
+      default:
+        aliases:
+          - keycloak.localhost
+    # The image has no curl. The health endpoint is on the management port.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >
+          exec 3<>/dev/tcp/127.0.0.1/9000
+          && printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          && grep -q '"status": "UP"' <&3
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 30s
+    init: true
+
   server:
     build:
       context: ./server
       target: dev
+    environment:
+      ZUKE_DATABASE_URL: postgres://zuke:zuke@db:5432/zuke
+      # The dev server listens on the published port, so that the address
+      # below is the same from a browser on the host and from inside the
+      # container, where the tests that sign in run.
+      ZUKE_SERVER_PORT: ${ZUKE_SERVER_PORT:-5173}
+      # The address that a browser uses. The redirect URI of the login, the
+      # server.url of the configuration files, and the Secure attribute of the
+      # cookies come from this address.
+      ZUKE_PUBLIC_URL: http://localhost:${ZUKE_SERVER_PORT:-5173}
+      ZUKE_AUTH_ISSUER_URL: http://keycloak.localhost:${ZUKE_KEYCLOAK_PORT:-8180}/realms/zuke-dev
+      ZUKE_AUTH_CLIENT_ID: zuke-dev
     volumes:
       - ./server:/app
       - server_node_modules:/app/node_modules
     ports:
-      - "127.0.0.1:${ZUKE_SERVER_PORT:-5173}:5173"
+      - "127.0.0.1:${ZUKE_SERVER_PORT:-5173}:${ZUKE_SERVER_PORT:-5173}"
+    depends_on:
+      db:
+        condition: service_healthy
+    init: true
+
+  # The end-to-end tests, which drive a browser against the running server.
+  #
+  # Behind a profile, because the browser image is far larger than the image
+  # of the server and nothing else needs it:
+  # `docker compose --profile e2e run --rm e2e`.
+  #
+  # It shares the network of the server, so that the address of the server is
+  # the same in here as in a browser on the host. Its modules are its own: the
+  # two images are built on different distributions, and a package with a
+  # compiled binary would be the wrong one for whichever container installed
+  # second. The tag of the image is the version of @playwright/test in
+  # package-lock.json, since that package runs only the browsers of its own
+  # version, and the modules are installed again whenever the two differ.
+  e2e:
+    profiles: ["e2e"]
+    image: mcr.microsoft.com/playwright:v1.65.1-noble
+    working_dir: /app
+    network_mode: "service:server"
+    environment:
+      ZUKE_E2E_BASE_URL: http://localhost:${ZUKE_SERVER_PORT:-5173}
+      # The tests give a browser a session without signing in at Keycloak, by
+      # writing the row of the session themselves.
+      ZUKE_DATABASE_URL: postgres://zuke:zuke@db:5432/zuke
+      ZUKE_PUBLIC_URL: http://localhost:${ZUKE_SERVER_PORT:-5173}
+      ZUKE_AUTH_ISSUER_URL: http://keycloak.localhost:${ZUKE_KEYCLOAK_PORT:-8180}/realms/zuke-dev
+      ZUKE_AUTH_CLIENT_ID: zuke-dev
+    volumes:
+      - ./server:/app
+      - server_e2e_modules:/app/node_modules
+    command:
+      - sh
+      - -c
+      - |
+        installed=$$(node -p "require('./node_modules/@playwright/test/package.json').version" 2>/dev/null)
+        locked=$$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")
+        # The Playwright image has an older Node than package.json requires,
+        # and .npmrc makes npm refuse that, so the check is off for this install.
+        [ "$$installed" = "$$locked" ] || npm ci --no-audit --no-fund --engine-strict=false
+        npx playwright test
     init: true
 
 volumes:
@@ -82,3 +196,5 @@ volumes:
   s3_data: {}
   ssh_client: {}
   server_node_modules: {}
+  server_e2e_modules: {}
+  pgdata: {}

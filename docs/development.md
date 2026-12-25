@@ -1,19 +1,40 @@
 # 開発環境
 
-手元で `zuke` と Zuke server の lint とテストを実行する手順をまとめる。要るのは Docker と Docker Compose だけで、開発コマンドは全て container の中で実行する。Zuke server の `node_modules` は named volume にあるので、ホストで `npm` を実行すると container の中と状態が食い違う。
+手元で `zuke` と Zuke server を動かし、lint とテストを実行する手順をまとめる。要るのは Docker と Docker Compose だけで、開発コマンドは全て container の中で実行する。Zuke server の `node_modules` は named volume にあるので、ホストで `npm` を実行すると container の中と状態が食い違う。
 
 ## 初回
 
 ```bash
 docker compose run --rm --no-deps server npm install   # Zuke server の依存を volume に入れる
-docker compose up -d                                   # cli、server、テスト用の s3 と sshd を起動する
+docker compose up -d                                   # 全ての service を起動する
+docker compose exec server npm run db:migrate:dev      # schema を適用し、テスト用の database も作る
 ```
 
-- `server` は、source を bind mount した dev サーバーで動く。`http://localhost:5173/healthz` が 200 を返せば起動している。port は、環境変数 `ZUKE_SERVER_PORT` で変えられる。
-- `cli` は、Go の toolchain と lint のツールと `jq` を入れた container である。開発コマンドを実行するために、起動したままにする。`jq` は、`README.txt` ([layout.md](layout.md) の「置くもの」) に書いたコマンドを、テストが実行するために要る。
-- `s3` (SeaweedFS) と `sshd` (OpenSSH) は、`zuke` のテストが保存先として使う server である。`cli` の container は、環境変数 `ZUKE_TEST_S3_*` と `ZUKE_TEST_REMOTE_*` で接続先を受け取る。環境変数が無い場所で `go test` を実行すると、S3 の保存先と、ssh で届く保存先のテストは skip になる。
-- `sshd` は、起動のたびに、client の鍵と ssh の設定のファイルを volume `ssh_client` に書く。`cli` の container は、volume `ssh_client` を、ssh の設定の directory として mount する。
+| service | 内容 |
+|---|---|
+| `server` | Zuke server。source を bind mount した dev サーバーで動く。`http://localhost:5173/healthz` が 200 を返せば起動している |
+| `db` | Zuke server の Postgres。port は公開していないので、`psql` は `docker compose exec db psql -U zuke -d zuke` で実行する |
+| `keycloak` | 開発用の Keycloak。realm と client と、下の表のユーザを `docker/keycloak/realm.json` から読み込む |
+| `cli` | Go の toolchain と lint のツールと `jq` を入れた container。開発コマンドを実行するために、起動したままにする |
+| `s3`、`sshd` | `zuke` のテストが保存先として使う SeaweedFS と OpenSSH |
+
+- Zuke server の port は環境変数 `ZUKE_SERVER_PORT`、Keycloak の port は `ZUKE_KEYCLOAK_PORT` で変えられる。repo の直下の `.env` に書く。dev サーバーと Keycloak は、container の中でも公開する port と同じ port で待ち受ける。ブラウザから見たアドレスと、container の中から見たアドレスを同じにするためである。
+- Keycloak のアドレスは `http://keycloak.localhost:8180` である。ブラウザは `*.localhost` を自分のマシンに解決し、`server` の container は compose の alias で `keycloak` の container に解決する。Keycloak が token に書く発行元はアドレスから決まるので、2 つのアドレスが違うとログインできない。
+- `cli` の container は、環境変数 `ZUKE_TEST_S3_*` と `ZUKE_TEST_REMOTE_*` で `s3` と `sshd` の接続先を受け取る。環境変数が無い場所で `go test` を実行すると、S3 の保存先と、ssh で届く保存先のテストは skip になる。`sshd` は、起動のたびに、client の鍵と ssh の設定のファイルを volume `ssh_client` に書く。
 - 最初からやり直すときは、`docker compose down -v` で volume ごと消してから、初回の手順を実行する。
+
+開発用の Keycloak のユーザは 3 人で、password はユーザの名前と同じである。
+
+| ユーザ | 使い方 |
+|---|---|
+| `zuke-admin` | 管理者にするユーザ |
+| `zuke-owner-a`、`zuke-owner-b` | 担当者にするユーザ |
+
+最初の管理者は、ブラウザで `zuke-admin` としてログインした後に、CLI で追加する。CLI は、ログイン中の session から、DDBJ account の名前に対応する Keycloak の `sub` を読む。
+
+```bash
+docker compose exec server npm run admin:grant -- zuke-admin
+```
 
 ## 日常のコマンド
 
@@ -25,13 +46,28 @@ docker compose exec cli make build             # binary (cli/zuke) を作る
 
 docker compose exec server npm run lint        # eslint (@stylistic) で整形も検査する。直すのは npm run lint:fix
 docker compose exec server npm run typecheck   # 型を検査する
-docker compose exec server npm test            # vitest
-docker compose exec server npm run build       # build する。route を変えたら実行する
+docker compose exec server npm test            # vitest の unit と db のテスト
+docker compose exec server npm run test:live   # 動いている Zuke server と Keycloak に対するテスト
+docker compose exec server npm run build       # build する
+docker compose --profile e2e run --rm e2e      # Playwright でブラウザのテストを実行する
 ```
 
-- 変更した人は、commit の前に、変えた側の lint とテストを実行する。Zuke server を変えたときは、typecheck も実行する。
+- 変更した人は、commit の前に、変えた側の lint とテストを実行する。Zuke server を変えたときは、typecheck と build も実行する。画面の部品が server だけで動く module (`*.server.ts`) を import すると、ブラウザの script が読み込めなくなる。lint と typecheck と vitest は通り、build とブラウザのテストだけが失敗する。
+- Zuke server のテストは、要るものでファイルの名前を分ける。`*.db.test.ts` は database を使い、`*.live.test.ts` は動いている Zuke server と Keycloak を使い、他の `*.test.ts` は source だけで動く。
+- database を使うテストは、開発用の database の名前に `_test` を付けた database に接続し、ケースごとに全ての表を空にする。同時に実行できるのは 1 つだけで、2 つ目はすぐにエラーで終わる。
+- `*.live.test.ts` とブラウザのテストは、開発用の database に書き込み、作った行を自分で消す。
+- ブラウザのテストは、Keycloak でログインせず、session の行を自分で作る。container の中のブラウザは `keycloak.localhost` を container 自身に解決し、Keycloak に届かないためである。ログインは `*.live.test.ts` が確かめる。
+- schema (`server/app/db/schema/`) を変えたら、`docker compose exec server npm run db:generate` で migration を `server/drizzle/` に作り、`npm run db:migrate:dev` で 2 つの database に適用する。
 - `Dockerfile` か `compose.yml` を変えたら、`docker compose build` と `docker compose up -d` で image と container を作り直す。container の中で手で入れた package は、container を作り直すと消える。
 - Zuke server の依存を変えたら、`docker compose exec server npm install` で `package-lock.json` を更新し、`docker compose restart server` で dev サーバーに読み込ませる。
+
+## `zuke` から Zuke server に送る
+
+`cli` の container の `zuke` から、`server` の container に結果を送って確かめる手順である。
+
+1. ブラウザでログインしてサービスを登録し、最初の実行の設定を `zuke.json` としてダウンロードする。
+2. `zuke.json` を `cli` の container に置き、`server.url` を `http://server:<ZUKE_SERVER_PORT>` に書き換える。Zuke server が書く `server.url` はブラウザから見たアドレスで、`cli` の container からは `server` という名前で届くためである。
+3. `docker compose exec cli ./zuke scan --config <zuke.json> <directory>` を実行する。`zuke run` を試すときは、`zuke.json` に `policies` を書き足す ([config.md](config.md))。
 
 ## コードの場所
 
@@ -39,5 +75,13 @@ docker compose exec server npm run build       # build する。route を変え�
 |---|---|
 | `cli/` | `zuke`。Go の module で、entry point は `cmd/zuke/` に、package は `internal/` にある。package の役割は、各 package の先頭のコメントに書いてある |
 | `server/` | Zuke server。React Router のアプリで、route の一覧は `app/routes.ts` にある |
-| `docker/` | テスト用の `s3` と `sshd` の設定 |
+| `server/app/api/` | `zuke` から受け取る request の検査と保存 ([api.md](api.md)) |
+| `server/app/auth/` | ログイン、session、管理者、招待リンク |
+| `server/app/services/` | サービスの登録、担当者、token、最初の実行の設定 |
+| `server/app/db/schema/` | 表の定義 ([data-model.md](data-model.md))。migration は `server/drizzle/` にある |
+| `server/scripts/` | migration の適用と、管理者の追加と削除 |
+| `server/tests/e2e/` | ブラウザのテスト |
+| `docker/` | テスト用の `s3` と `sshd` の設定と、開発用の Keycloak の realm |
 | `docs/` | 仕様と手順 |
+
+Zuke server の設定は環境変数で渡す。名前と意味は `server/app/config.server.ts` に、開発用の値は `compose.yml` にある。

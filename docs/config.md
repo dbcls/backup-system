@@ -45,8 +45,7 @@
         "type": "s3",
         "endpoint": "https://<s3 endpoint>",
         "bucket": "<bucket>",
-        "prefix": "<id>",
-        "credentials_file": "/path/to/zuke/<destination>.credentials"
+        "prefix": "<id>"
       }
     },
     {
@@ -104,7 +103,7 @@
 | `max_removed` | `50%` | 1 回の実行で消えるファイルの数の、実行の前に保存先の `current/` にあるファイルの数に対する割合の上限。超えたら、保存先を変えずに失敗として終わる |
 | `lock_file` | 実行の設定と同じ directory の `<name>.lock` | 同じポリシーの実行を同時に 1 つだけにするために、`zuke run` が実行の間 lock するファイル。実行の設定の directory のファイルを lock できないときに書く |
 
-`policies[].name` と `sources[].name` に使える文字は、英数字と `.`、`_`、`-` である。保存先の directory の名前になるので、どの保存先にも、変えずに置ける文字だけにする。`policies[].name` は実行の設定の中で、`sources[].name` はポリシーの中で、同じ名前を 2 つ書けない。
+`policies[].name` と `sources[].name` に使える文字は、英数字と `.`、`_`、`-` である。保存先の directory の名前になるので、どの保存先にも、変えずに置ける文字だけにする。`policies[].name` は実行の設定の中で、`sources[].name` はポリシーの中で、同じ名前を 2 つ書けない。`destination.name` に使える文字も、英数字と `.`、`_`、`-` である。鍵のファイルの名前になるためである。
 
 ホストの path (`sources[].path`、`lock_file`、`cwd`、`credentials_file`、`local` の `destination.path`) は、絶対 path で書く。cron が `zuke` を起動する directory によって、指す場所が変わらないようにするためである。
 
@@ -121,11 +120,11 @@
 
 | field | 使う `type` | 説明 |
 |---|---|---|
-| `name` | 全て | 管理者が Zuke server に登録した保存先の名前。Zuke server は、結果と一覧に、保存先の名前を表示する |
+| `name` | 全て | 管理者が Zuke server に登録した保存先の名前。Zuke server は、名前で、実行の結果を、登録した保存先に結び付ける |
 | `type` | 全て | `s3` (S3 互換のオブジェクトストレージ)、`remote` (ssh で届く別のホストのパス)、`local` (ホストに mount されたパス) のどれか |
 | `endpoint`、`bucket`、`prefix` | `s3` | S3 の接続先と、サービスの置き場。`endpoint` は、`https://<host>` か `https://<host>:<port>` の形で書く。`prefix` は省略できる |
 | `region`、`storage_class` | `s3` | 省略できる。storage class は、管理者が保存先を登録するときに決める |
-| `credentials_file` | `s3` | S3 の鍵を書いたファイルの path |
+| `credentials_file` | `s3` | S3 の鍵を書いたファイルの path。省略すると、実行の設定と同じ directory の `<name>.credentials` を読む。Zuke server が出力する実行の設定には、`credentials_file` が無い。Zuke server は、ホストの path を知らないためである |
 | `host`、`path` | `remote` | ssh の接続先 (ssh の設定のファイルに書いた名前) と、サービスの置き場の directory |
 | `path` | `local` | サービスの置き場の directory |
 
@@ -171,7 +170,7 @@
 - Zuke server の token は、実行の設定に直接書く。Zuke server が、token を書き込んだ実行の設定を出力するので、担当者は token のためのファイルを別に作らなくてよい。
 - 実行の設定は、所有者だけが読める権限にする。token が書いてあるためである。
 - `zuke` は、Zuke server に実行の設定の写しを送るときに、token と、`before[].env` の値を取り除く。`before[].command` は、そのまま送る。コピーの前のコマンドに渡す秘密は、`command` ではなく `env` に書く。
-- 保存先の鍵は、実行の設定には書かず、別のファイルに書く。実行の設定には、ファイルの path だけを書く。担当者は、管理者から受け取った鍵を、実行の設定に書いてある path のファイルに、所有者だけが読める権限で置く。
+- 保存先の鍵は、実行の設定には書かず、別のファイルに書く。担当者は、管理者から受け取った鍵を、実行の設定と同じ directory の `<保存先の名前>.credentials` に、所有者だけが読める権限で置く。別の場所に置くときは、`credentials_file` に絶対 path を書く。
 - Zuke server は、保存先の鍵を保存しない。鍵は、管理者が保存先の側で発行して、担当者に渡す。
 - S3 の鍵のファイルは、AWS の credentials のファイルと同じ形式で書く。`zuke` が無くても、同じファイルを他の S3 の client に渡して使える。`zuke` は、profile `default` の鍵を使う。ホストの環境変数で、別の profile に変わらないようにするためである。
 

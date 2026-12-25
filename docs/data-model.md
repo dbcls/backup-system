@@ -1,0 +1,56 @@
+# データの持ち方
+
+Zuke server が、Postgres のどの表に何を保存するかと、`zuke` から届いた scan の結果と実行の開始・結果を保存するときの決まりを書く。request の形は [api.md](api.md) に、ログインと権限の決まりは [server.md](server.md) にある。列と制約の定義は `server/app/db/schema/` にあり、この文書にはコピーしない。
+
+## 表
+
+| 表 | 1 行が表すもの | 行を見分けるもの |
+|---|---|---|
+| `session` | ログインしたブラウザ 1 つ | cookie の値の hash |
+| `admin_user` | 管理者 1 人 | Keycloak の `sub` |
+| `admin_invitation` | 管理者の招待リンク 1 つ | 招待リンクの値の hash |
+| `service` | サービス 1 つ | `id` (実行の設定の `service.id`) |
+| `service_owner` | サービス 1 つの担当者 1 人 | サービスと、DDBJ account の名前 |
+| `scan` | scan の結果 1 つ | サービスと、ホストの名前と、scan した directory |
+| `scan_directory` | scan の結果の中の directory 1 つ | scan の結果と、結果の中の行の番号 |
+| `run` | `zuke run` の 1 回の起動 | サービスと、`zuke run` が作った `<id>` |
+| `host_config` | `zuke run` が送ってきた、ホストの実行の設定の写し 1 つ | サービスと、ホストの名前 |
+
+- `service` の `id` は、Postgres が作る UUID である。実行の設定の `service.id` と、保存先の置き場の名前に使うので、登録の後は変えない。
+- Zuke server は、サービスの状態 ([screens.md](screens.md) の「サービスの一覧」) を、列に保存しない。画面を表示するたびに、`service` と `run` の行から状態を決める。状態の列を別に保存すると、開始と結果が届く順が入れ替わったときに、`run` の行と食い違うためである。
+- Zuke server は、`service` の行を消さない。担当者がサービスを終了にしたときは、終了にした時刻を行に書く。終了にしたサービスが保存先で使っている大きさを、保存先の一覧に表示し続けるためである。
+
+## 人
+
+- Zuke server は、cookie の値と招待リンクの値を、hash にして保存する。DB を読めた人が、ログインした人になりすますことも、招待リンクを使うこともできないようにするためである。
+- Zuke server は、管理者かどうかと担当者かどうかを、request のたびに `admin_user` と `service_owner` の行を読んで決め、cookie には入れない。管理者か担当者から外した人が、次の request から見られなくなるようにするためである。
+- 担当者が、DDBJ account の名前を入力して担当者を足すと、Zuke server は、名前だけを書いた `service_owner` の行を作る。その名前の人がログインして request を送ったときに、Zuke server は、行に Keycloak の `sub` を書き、その後は `sub` だけで照合する。DDBJ account の名前が変わっても、担当者のままにするためである。名前は、小文字に揃えて比べる。
+
+## サービスと token
+
+- Zuke server は、token を、サービスに 1 つ、値のまま `service` の行に保存する。実行の設定を出力するたびに、同じ token を書き込むためである ([config.md](config.md) の「作り方」)。token で出来ることは、そのサービスの scan の結果と実行の結果を送ることだけである。
+- 担当者が token を発行し直すと、Zuke server は、行の token を新しい値に置き換える。前の token を書いた実行の設定からの request には、401 を返す。
+- Zuke server は、関連リンクを、名前と URL の組の配列として、`service` の行の 1 つの列に JSON で保存する。担当者が並べた順に表示するだけで、リンクごとに検索しないためである。
+
+## scan の結果
+
+- Zuke server は、scan の結果の 1 行目を `scan` の 1 行に、2 行目からの 1 行を `scan_directory` の 1 行に保存する。`scan_directory` の値は、届いた行の値のままで、下の directory の値を足さない。
+- Zuke server は、`scan_directory` の行に、上の directory の path も保存する。ポリシーを調整する画面を表示するときに、担当者が開いた directory の直下の行だけを読むためである。
+- Zuke server は、届いた body を一時ファイルに書いてから、展開しながら 1 行ずつ読み、決まった数の行ごとにまとめて DB に書く。directory が多い結果を、全て memory に読まないためである。一時ファイルに書くのは、transaction の長さを、body が届く速さに左右させないためである。
+- Zuke server は、DB に書く前に、一時ファイルの行を数え、上限 ([server.md](server.md) の「`zuke` から受け取るもの」) を超えた結果に 413 を返す。上限を超えた結果の行を、上限まで DB に書いてから取り消さないためである。
+- Zuke server は、1 つの scan の結果を、1 つの transaction で保存する。形が違う行がある結果と、最後の行が `root` の行でない結果では、transaction を取り消して 400 を返し、前に保存した結果を残す。途中までの結果を、画面に表示しないためである。
+- Zuke server は、同じサービス・ホスト・directory の結果を、`scanned_at` が一番新しいものだけ残す。新しい結果を保存する transaction の中で、前の結果の行を消す。
+- `scanned_at` が古い結果と、保存してある結果と body が同じ結果は、保存せずに、保存したときと同じ response を返す。古い結果も、最後の行まで読んで検査し、形が違えば 400 を返す。`zuke scan` が送り直した同じ結果で、状態を変えないためである。body が同じかどうかは、`scan` の行に保存した body の SHA-256 で比べる。`scanned_at` は秒の単位なので、同じ directory を 1 秒の間に 2 回 scan した結果を、時刻だけでは見分けられないためである。
+- 担当者が画面から送った scan の結果のファイルも、同じ処理で保存する。
+
+## 実行の開始と結果
+
+- `run` の 1 行が、`zuke run` の 1 回の起動である。Zuke server は、開始と結果を同じ行に書き、行の `status` は、届いた `status` の値のままにする。見送りも、`status` が `skipped` の 1 行である。
+- Zuke server は、`<id>` の行が無ければ、届いた request で行を作る。行があるときは、行の `status` が `running` で、届いた request が結果のときだけ、行を結果で書き換える。他の組み合わせでは、行を変えない。`zuke run` が送り直した request と、結果の後に届いた開始で、行が変わらないようにするためである。
+- 行を見分けるものにサービスを含めるのは、別のサービスの token で同じ `<id>` を送っても、他のサービスの行を書き換えられないようにするためである。
+- Zuke server は、途中で止まった実行を、列に保存しない。`status` が `running` の行のうち、同じサービス・ホスト・ポリシーに、`started_at` が後で `status` が `skipped` でない行があるものを、途中で止まった実行として表示する。途中で止まったと表示した後に結果が届いたときに、行を結果で書き換えられるようにするためである。
+- `started_at` と `finished_at` は、ホストの時計の値である。Zuke server は、開始と結果を受け取った時刻も、Zuke server の時計で行に書く。結果が届かないこと ([server.md](server.md) の「状態の判定と通知」) を、ホストの時計がずれていても判定できるようにするためである。
+- `zuke run` は、開始・結果・見送りのどの request にも、ホストの実行の設定の写し ([api.md](api.md) の `config`) を入れて送る。Zuke server は、写しを、`run` の行ではなく `host_config` に保存し、サービスとホストの組ごとに、`started_at` が一番新しい request の写しだけを残す。画面に表示するのも、ホストを失った担当者が実行の設定を作り直すのに使うのも、一番新しい写しだけのためである。
+- Zuke server は、`run` の行に、写しのうち、そのポリシーの保存先の名前だけを保存する。担当者が後でポリシーの保存先を変えても、保存先ごとの状況を、その実行が写した保存先に数えるためである。
+- Zuke server は、NUL 文字か、対になっていない surrogate を含む写しと、32 段より深い写しに、400 を返す。Postgres の JSON の列が保存できないためである。500 を返すと、`zuke` が、保存できない request を送り直す。
+- Zuke server は、`run` の行を消さない。実行の履歴と、合計の大きさの移り変わりの図に使うためである。

@@ -423,7 +423,7 @@ func convertPolicy(field string, raw *rawPolicy, dir string) (*Policy, error) {
 	if raw.Destination == nil {
 		return nil, fmt.Errorf("%s.destination: required", field)
 	}
-	dest, err := convertDestination(field+".destination", raw.Destination)
+	dest, err := convertDestination(field+".destination", raw.Destination, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -507,20 +507,25 @@ func parsePercent(s string) (int, error) {
 	return n, nil
 }
 
-func convertDestination(field string, raw *rawDestination) (*Destination, error) {
-	if raw.Name == "" {
-		return nil, fmt.Errorf("%s.name: required", field)
+// convertDestination checks a destination. dir is the directory of the
+// configuration file: the credentials file of an S3 destination is there
+// when the configuration does not name another file.
+func convertDestination(field string, raw *rawDestination, dir string) (*Destination, error) {
+	// The name becomes the name of the credentials file.
+	if err := checkName(raw.Name); err != nil {
+		return nil, fmt.Errorf("%s.name: %w", field, err)
 	}
 	type fieldValue struct {
 		name  string
 		value string
 	}
 	var required, forbidden []fieldValue
-	s3Required := []fieldValue{
-		{"endpoint", raw.Endpoint}, {"bucket", raw.Bucket}, {"credentials_file", raw.CredentialsFile},
-	}
+	s3Required := []fieldValue{{"endpoint", raw.Endpoint}, {"bucket", raw.Bucket}}
 	s3Optional := []fieldValue{
-		{"prefix", raw.Prefix}, {"region", raw.Region}, {"storage_class", raw.StorageClass},
+		{"prefix", raw.Prefix},
+		{"region", raw.Region},
+		{"storage_class", raw.StorageClass},
+		{"credentials_file", raw.CredentialsFile},
 	}
 	host := fieldValue{"host", raw.Host}
 	path := fieldValue{"path", raw.Path}
@@ -549,12 +554,15 @@ func convertDestination(field string, raw *rawDestination) (*Destination, error)
 			return nil, fmt.Errorf("%s.%s: cannot have a value when type is %q", field, f.name, raw.Type)
 		}
 	}
+	credentialsFile := raw.CredentialsFile
 	switch raw.Type {
 	case TypeS3:
 		if err := checkHTTPURL(raw.Endpoint); err != nil {
 			return nil, fmt.Errorf("%s.endpoint: %w", field, err)
 		}
-		if err := checkAbsolutePath(raw.CredentialsFile); err != nil {
+		if credentialsFile == "" {
+			credentialsFile = filepath.Join(dir, raw.Name+".credentials")
+		} else if err := checkAbsolutePath(credentialsFile); err != nil {
 			return nil, fmt.Errorf("%s.credentials_file: %w", field, err)
 		}
 	case TypeLocal:
@@ -571,7 +579,7 @@ func convertDestination(field string, raw *rawDestination) (*Destination, error)
 		Prefix:          raw.Prefix,
 		Region:          raw.Region,
 		StorageClass:    raw.StorageClass,
-		CredentialsFile: raw.CredentialsFile,
+		CredentialsFile: credentialsFile,
 		Host:            raw.Host,
 		Path:            raw.Path,
 	}, nil

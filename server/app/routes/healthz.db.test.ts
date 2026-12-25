@@ -1,5 +1,7 @@
 import { createStaticHandler, isRouteErrorResponse } from "react-router"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { closePool } from "~/db/client.server"
 
 import * as healthz from "./healthz"
 
@@ -19,16 +21,32 @@ async function response(method: string): Promise<Response> {
 }
 
 describe("the healthz route", () => {
-  it("responds with 200", async () => {
-    expect((await response("GET")).status).toBe(200)
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
   })
 
-  it("responds with JSON", async () => {
-    expect((await response("GET")).headers.get("Content-Type")).toBe("application/json")
+  it("responds with 200 and the database check when the database answers", async () => {
+    const answer = await response("GET")
+
+    expect(answer.status).toBe(200)
+    expect(answer.headers.get("Content-Type")).toBe("application/json")
+    expect(await answer.json()).toStrictEqual({ ok: true, checks: [{ name: "database", ok: true }] })
   })
 
-  it("reports ok with no checks and nothing else", async () => {
-    expect(await (await response("GET")).json()).toStrictEqual({ ok: true, checks: [] })
+  it("responds with 503 and no detail when the database does not answer", async () => {
+    const configured = process.env.ZUKE_DATABASE_URL ?? ""
+    const unreachable = new URL(configured)
+    unreachable.port = "1"
+    await closePool()
+    vi.stubEnv("ZUKE_DATABASE_URL", unreachable.toString())
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
+
+    const answer = await response("GET")
+    await closePool()
+
+    expect(answer.status).toBe(503)
+    expect(await answer.json()).toStrictEqual({ ok: false, checks: [{ name: "database", ok: false }] })
   })
 
   // Only POST, PUT, PATCH and DELETE go to an action.

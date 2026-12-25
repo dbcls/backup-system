@@ -1,0 +1,75 @@
+{
+  "realm": "zuke-dev",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "clients": [
+    {
+      "clientId": "zuke-dev",
+      "name": "Zuke server (development)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost/auth/callback"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "zuke-admin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "zuke-admin@example.org",
+      "firstName": "Admin",
+      "lastName": "Zuke",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "zuke-admin",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "zuke-owner-a",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "zuke-owner-a@example.org",
+      "firstName": "Owner A",
+      "lastName": "Zuke",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "zuke-owner-a",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "zuke-owner-b",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "zuke-owner-b@example.org",
+      "firstName": "Owner B",
+      "lastName": "Zuke",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "zuke-owner-b",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

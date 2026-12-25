@@ -248,11 +248,13 @@ func TestParse_InvalidValue_ErrorNamesTheField(t *testing.T) {
 		{"exclude empty", func(m map[string]any) { source(m, 0, 1)["exclude"] = []any{""} }, "policies[0].sources[1].exclude[0]"},
 		{"no destination", func(m map[string]any) { delete(policy(m, 0), "destination") }, "policies[0].destination: required"},
 		{"no destination name", func(m map[string]any) { delete(dest(m, 0), "name") }, "policies[0].destination.name: required"},
+		{"destination name with slash", func(m map[string]any) { dest(m, 0)["name"] = "a/b" }, "policies[0].destination.name:"},
+		{"destination name with space", func(m map[string]any) { dest(m, 0)["name"] = "object storage" }, "policies[0].destination.name:"},
+		{"destination name of two dots", func(m map[string]any) { dest(m, 0)["name"] = ".." }, "policies[0].destination.name:"},
 		{"no destination type", func(m map[string]any) { delete(dest(m, 0), "type") }, "policies[0].destination.type: required"},
 		{"unknown destination type", func(m map[string]any) { dest(m, 0)["type"] = "ssh" }, "policies[0].destination.type:"},
 		{"s3 without endpoint", func(m map[string]any) { delete(dest(m, 0), "endpoint") }, "policies[0].destination.endpoint: required"},
 		{"s3 without bucket", func(m map[string]any) { delete(dest(m, 0), "bucket") }, "policies[0].destination.bucket: required"},
-		{"s3 without credentials_file", func(m map[string]any) { delete(dest(m, 0), "credentials_file") }, "policies[0].destination.credentials_file: required"},
 		{"s3 endpoint without scheme", func(m map[string]any) { dest(m, 0)["endpoint"] = "s3.example.org" }, "policies[0].destination.endpoint:"},
 		{"s3 relative credentials_file", func(m map[string]any) { dest(m, 0)["credentials_file"] = "s3.credentials" }, "policies[0].destination.credentials_file:"},
 		{"s3 with host", func(m map[string]any) { dest(m, 0)["host"] = "h" }, "policies[0].destination.host: cannot have a value"},
@@ -315,6 +317,16 @@ func TestParse_ValidEdgeValue_ReturnsNoError(t *testing.T) {
 			d := cfg.Policies[0].Destination
 			if d.Prefix != "" || d.Region != "ap-northeast-1" || d.StorageClass != "STANDARD_IA" {
 				t.Errorf("Destination = %+v", d)
+			}
+		}},
+		{"s3 without credentials_file", func(m map[string]any) { delete(dest(m, 0), "credentials_file") }, func(t *testing.T, cfg *config.Config) {
+			if got, want := cfg.Policies[0].Destination.CredentialsFile, "/etc/zuke/object-storage.credentials"; got != want {
+				t.Errorf("CredentialsFile = %q, want %q", got, want)
+			}
+		}},
+		{"remote does not get a credentials file", func(_ map[string]any) {}, func(t *testing.T, cfg *config.Config) {
+			if got := cfg.Policies[1].Destination.CredentialsFile; got != "" {
+				t.Errorf("CredentialsFile = %q, want none", got)
 			}
 		}},
 		{"max_removed 0%", func(m map[string]any) { policy(m, 0)["max_removed"] = "0%" }, func(t *testing.T, cfg *config.Config) {
@@ -422,15 +434,18 @@ func TestParse_Property_NameOutsideAllowedCharactersIsRejected(t *testing.T) {
 		).Draw(t, "name")
 		allowed := name != "" && name != "." && name != ".." &&
 			strings.Trim(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") == ""
-		for _, target := range []string{"policy", "source"} {
+		for _, target := range []string{"policy", "source", "destination"} {
 			var m map[string]any
 			if err := json.Unmarshal([]byte(fullConfig), &m); err != nil {
 				t.Fatalf("the test configuration is not valid JSON: %v", err)
 			}
-			if target == "policy" {
+			switch target {
+			case "policy":
 				policy(m, 0)["name"] = name
-			} else {
+			case "source":
 				source(m, 0, 0)["name"] = name
+			default:
+				dest(m, 0)["name"] = name
 			}
 			data, err := json.Marshal(m)
 			if err != nil {
@@ -460,6 +475,26 @@ func TestLoad_File_UsesDirectoryOfFileForLockFile(t *testing.T) {
 	}
 	if want := filepath.Join(dir, "daily.lock"); cfg.Policies[0].LockFile != want {
 		t.Fatalf("LockFile = %q, want %q", cfg.Policies[0].LockFile, want)
+	}
+}
+
+func TestLoad_File_UsesDirectoryOfFileForCredentialsFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "zuke.json")
+	withoutPath := strings.Replace(fullConfig, `"credentials_file": "/path/to/zuke/object-storage.credentials"`, `"region": "r"`, 1)
+	if withoutPath == fullConfig {
+		t.Fatal("the test configuration has no credentials_file to remove")
+	}
+	if err := os.WriteFile(path, []byte(withoutPath), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("Load returned an error: %v", err)
+	}
+	if want := filepath.Join(dir, "object-storage.credentials"); cfg.Policies[0].Destination.CredentialsFile != want {
+		t.Fatalf("CredentialsFile = %q, want %q", cfg.Policies[0].Destination.CredentialsFile, want)
 	}
 }
 

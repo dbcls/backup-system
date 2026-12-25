@@ -10,12 +10,12 @@
 | `PUT <server.url>/api/v1/runs/<id>` | `zuke run` | 実行の開始と結果 |
 
 - `zuke` は、`Authorization: Bearer <token>` で token を送る。Zuke server は、token からサービスを決める。
-- 時刻は、RFC 3339 の形の UTC で書く。snapshot の名前は、`<time>` の形 ([layout.md](layout.md) の「置くもの」) で書く。`zuke restore --snapshot <time>` に、そのまま渡せるようにするためである。
+- 時刻は、RFC 3339 の形の UTC で書く。Zuke server は、1970 年より前の時刻と、9999 年以降の時刻に、400 を返す。snapshot の名前は、`<time>` の形 ([layout.md](layout.md) の「置くもの」) で書く。`zuke restore --snapshot <time>` に、そのまま渡せるようにするためである。
 - 大きさの単位は byte である。
 - `zuke` は、redirect をたどらない。redirect は `POST` を `GET` に変えるので、`server.url` には、Zuke server が request を受け取るアドレスを書く。
 - Zuke server は、request の知らない field を無視し、`zuke` は、response の知らない field を無視する。ホストの `zuke` と Zuke server を、別々に更新できるようにするためである。古い `zuke` が送れない形に変えるときは、URL の `v1` を変える。
 
-Zuke server は、次の status を返す。2xx 以外では、body に `{"error": "<message>"}` を返し、`zuke` は `error` を stderr に書く。
+Zuke server は、次の status を返す。2xx 以外では、body に `{"error": "<message>"}` を返し、`zuke` は `error` を stderr に書く。文字列の値に、NUL 文字か、対になっていない surrogate がある request には、400 を返す。Postgres が保存できないためである。
 
 | status | 意味 | `zuke` がすること |
 |---|---|---|
@@ -23,7 +23,7 @@ Zuke server は、次の status を返す。2xx 以外では、body に `{"error
 | 400 | body の形が違う | やり直さない |
 | 401 | token が違う | やり直さない |
 | 403 | token のサービスと、body の `config.service.id` が違う | やり直さない |
-| 413 | scan の結果が、Zuke server が受け取る大きさの上限を超えた | やり直さない。`--depth` を付けて実行し直すように表示する |
+| 413 | scan の結果の directory の数か、body の大きさが、Zuke server が受け取る上限を超えた | やり直さない。`--depth` を付けて実行し直すように表示する |
 | 408、429、5xx | Zuke server が、今は受け取れない | やり直す。Zuke server が `Retry-After` を返したときは、その時間を待つ |
 
 403 を返すのは、担当者が、別のサービスの実行の設定に token を貼り間違えたときに、気づけるようにするためである。
@@ -68,6 +68,8 @@ scan の結果は、JSON Lines を gzip で圧縮したものである。`zuke s
 - 名前が UTF-8 として読めない directory は、行にしない。実行の設定の `sources[].path` と `sources[].exclude` に書けないためである。
 - ファイルの名前と中身は書かない。
 
+Zuke server は、body が gzip として最後まで読めない結果と、1 行が 32 KiB を超える結果と、UTF-8 として読めない結果に、400 を返す。
+
 Zuke server は、受け取ると、ポリシーを調整する画面の URL を返す。`zuke scan` は、URL を表示する。`zuke scan` が送り直した同じ結果を受け取っても、Zuke server の状態は変わらない。
 
 ```json
@@ -78,7 +80,8 @@ Zuke server は、受け取ると、ポリシーを調整する画面の URL を
 
 `zuke run` は、1 回の実行で、同じ URL に 2 回送る。1 回目は開始で、`status` が `running` である。2 回目は結果で、`status` が `success`・`partial`・`failure` のどれかである。`<id>` は、`zuke run` が起動のたびに作る UUID である。
 
-- 開始にも結果にも、その時点で分かっている全ての field を書く。開始が届かなくても、結果だけで 1 回の実行が分かるようにするためである。
+- 開始にも結果にも、その時点で分かっている全ての field を書く。開始が届かなくても、結果だけで 1 回の実行が分かるようにするためである。Zuke server は、下の表で、その `status` に書くとした field が無い request に、400 を返す。`reason` は、無くても受け取る。
+- `<id>` が UUID でない request と、body が 1 MiB を超える request にも、400 を返す。
 - Zuke server は、同じ `<id>` の同じ request を、何回受け取っても同じ状態にする。`zuke` が、response を受け取れなかった request を送り直すためである。結果を受け取った後に届いた開始は、無視する。
 - 同じポリシーの前の実行が終わっていなくて、何も写さなかった `zuke run` は、`status` が `skipped` の request を 1 回だけ送る。
 
