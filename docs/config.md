@@ -97,12 +97,16 @@
 | `keep_snapshots` | 省略できない | 残す snapshot の数。残す期間は、`every` と `keep_snapshots` の掛け算で決まる。`every` が `3d` で `keep_snapshots` が 10 なら、30 日分を残す |
 | `sources[]` | 省略できない | 写す directory の配列。1 つ以上 |
 | `sources[].name` | 省略できない | 保存先の `current/` の下に作る directory の名前。`path` を変えても、`name` が同じなら送り直さない |
-| `sources[].path` | 省略できない | 写す directory。symlink のときは、指す先の directory を写す |
-| `sources[].exclude` | 何も除外しない | 写さないファイルのパターンの配列。別のポリシーで写す directory と、写さない directory が入る |
+| `sources[].path` | 省略できない | 写す directory。symlink のときは、実行の始めに指していた directory を写す |
+| `sources[].exclude` | 何も除外しない | 写さないファイルと directory のパターンの配列。別のポリシーで写す directory と、写さない directory が入る。書き方は「exclude のパターン」にある |
 | `before[]` | 何も実行しない | そのポリシーの実行だけで、コピーの前に実行するコマンドの配列。トップレベルの `before[]` の後に、書いた順に実行する |
 | `destination` | 省略できない | 保存先。1 つのポリシーに 1 つ |
 | `max_removed` | `50%` | 1 回の実行で消えるファイルの割合の上限。超えたら、保存先を変えずに失敗として終わる |
 | `lock_file` | 実行の設定と同じ directory の `<name>.lock` | 同じポリシーの実行を同時に 1 つだけにするために、`zuke run` が実行の間 lock するファイル。実行の設定の directory のファイルを lock できないときに書く |
+
+`policies[].name` と `sources[].name` に使える文字は、英数字と `.`、`_`、`-` である。保存先の directory の名前になるので、どの保存先にも、変えずに置ける文字だけにする。`policies[].name` は実行の設定の中で、`sources[].name` はポリシーの中で、同じ名前を 2 つ書けない。
+
+ホストの path (`sources[].path`、`lock_file`、`cwd`、`credentials_file`、`local` の `destination.path`) は、絶対 path で書く。cron が `zuke` を起動する directory によって、指す場所が変わらないようにするためである。
 
 `before[]` の要素の field は、トップレベルでもポリシーでも同じである。どちらのコマンドでも、1 つでも失敗したら、`zuke run` は残りを実行せず、何も写さずに、失敗として終わる。
 
@@ -137,6 +141,30 @@
 |---|---|
 | `s` / `m` / `h` | 秒 / 分 / 時 |
 | `d` | 日 (24h) |
+
+## exclude のパターン
+
+`zuke` は、`sources[].exclude` のパターンを、`sources[].path` からの相対 path と、いつも先頭から照合する。パターンに合ったファイルと directory を写さず、合った directory の下をたどらない。
+
+| 記号 | 合うもの |
+|---|---|
+| `*` | `/` を除く、0 文字以上 |
+| `?` | `/` を除く、1 文字 |
+| `[...]` | 括弧の中の 1 文字。`[a-z]` は範囲で、`[^a]` は `a` 以外である |
+| `**` | 0 個以上の directory。`/` で区切った 1 つ分として書く |
+| 末尾の `/` | パターンを directory だけに合わせる |
+| `\` | 次の記号を、普通の文字として扱う |
+
+| パターン | 写さないもの |
+|---|---|
+| `tmp/` | 直下の directory `tmp` |
+| `**/tmp/` | どの深さでも、directory `tmp` |
+| `*.log` | 直下の、名前が `.log` で終わるファイルと directory |
+| `logs/**/*.gz` | `logs` の下の、どの深さでも、名前が `.gz` で終わるファイルと directory |
+
+- どの深さにも合わせるときは、先頭に `**/` を書く。`/` を含まないパターンを、どの深さにも合わせる形にしないのは、書き間違えたときに、写らないファイルができないようにするためである。
+- 先頭が `/` か `!` のパターン、`.` か `..` を `/` で区切った 1 つ分として含むパターン、`**` を他の文字と並べたパターン、空のパターンは、エラーにする。絶対 path と、打ち消しのパターンは書けない。
+- exclude を足すと、`zuke run` は、足す前に置いたファイルを、消えたファイルとして扱う。
 
 ## 秘密情報の渡し方
 

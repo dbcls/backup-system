@@ -11,21 +11,70 @@
   README.txt                         what this place is and how to restore without zuke
   current/<original path>            latest state (a copy of the source directory)
   history/<time>/<original path>     content that the run at <time> replaced or removed
-  snapshots/<time>                   list of all files at the run at <time>
+  snapshots/<time>.jsonl.gz          list of all files at the run at <time>
   manifest-sha256.txt                digests of the files in current/
   in-progress                        present while a run is working
+  tmp/                               files that a run is writing (not on S3)
 ```
 
 | 置くもの | 役割 |
 |---|---|
 | `current/` | 最新の状態の写しである。そのままコピーすれば、最新の状態を戻せる |
 | `history/<time>/` | その実行が上書きしたファイルと消したファイルの、前の中身である |
-| `snapshots/<time>` | その実行の時点の、全ファイルの一覧である。path ごとに、種類、大きさ、mtime、権限、所有者、xattr、digest (SHA-256)、symlink の先、hard link の組を書く。snapshot 1 つが、戻せる時点 1 つになる |
+| `snapshots/<time>.jsonl.gz` | その実行の時点の、全ファイルの一覧である。snapshot 1 つが、戻せる時点 1 つになる。書く内容は「snapshot の形式」にある |
 | `manifest-sha256.txt` | `current/` のファイルの digest の一覧である。`sha256sum` コマンドの形式で書くので、`sha256sum -c` で照合できる |
 | `README.txt` | 配置の意味と、`zuke` を使わずに戻す手順と、サービスの `label` を、英語で書く。後で復旧する人が、保存先だけを見て理解できるようにするためである。置き場の名前は UUID なので、どのサービスのデータかは `README.txt` で分かる |
 | `in-progress` | 実行の始めに置き、成功して終わるときに消す。次の実行は、`in-progress` が残っていれば、前の実行が途中で止まったと分かる |
+| `tmp/` | 書いている途中のファイルである。ssh で届く保存先と mount されたパスにだけある。`zuke` は、書き終えたファイルを `tmp/` から `current/` などに移す。実行が動いていないときに残っているファイルは、消してよい |
+
+`<time>` は、実行を始めた時刻で、UTC の `20261224T031500Z` の形で書く。名前の順が、時刻の順になる。
 
 写す directory の絶対 path は、保存先の名前に使わない。`current/` の下の名前は、実行の設定の `sources[].name` で決まる ([config.md](config.md) の「写す directory と保存先の対応」)。
+
+## 保存先での名前
+
+`zuke` は、ファイルと directory の名前のうち、保存先で使えない byte を percent-encoding (`%` と、16 進の大文字 2 桁) に変えて、保存先に置く。他の byte は変えない。
+
+| 変える byte | 理由 |
+|---|---|
+| UTF-8 として読めない byte | S3 の key は UTF-8 でなければならない |
+| 制御文字 (0x00 から 0x1F と 0x7F) と backslash | 改行か backslash を含む名前は `sha256sum -c` で照合できず、制御文字を含む key は S3 の一覧で読めないことがある |
+| `%` | 保存先での名前から、元の名前を必ず戻せるようにする。`%` を変えないと、`a%0A` という名前と、`a` に改行が続く名前が、保存先で同じ名前になる |
+
+- `a` に改行が続く名前は `a%0A` に、`100%.txt` は `100%25.txt` になる。
+- 3 種類の保存先のどれにも、同じ名前で置く。
+- snapshot に書く名前 (`path`、symlink の先、xattr の名前) も、同じ決まりで変える。JSON には、UTF-8 として読めない名前を書けないためである。`zuke restore` は、percent-encoding を元に戻した名前で戻す。
+- 名前の変え方は、データを置いた後は変えない。変えると、`current/` に置いたファイルの名前と、snapshot の `path` が合わなくなる。
+- 名前の変え方は `README.txt` にも書く。
+
+## snapshot の形式
+
+snapshot は、JSON Lines (1 行が 1 つの JSON の object) を gzip で圧縮したファイルである。`zuke` が無くても、`zcat` と `jq` で読める。
+
+1 行目には、snapshot の全体のことを書く。`zuke_snapshot` は形式の版で、`sources` は実行の設定の `sources[]` の `name` と `path` である。
+
+```json
+{"zuke_snapshot":1,"time":"20261224T031500Z","service":{"id":"<id>","label":"<label>"},"policy":"daily","sources":[{"name":"dump","path":"/path/to/dump"}]}
+```
+
+2 行目からは、1 行に 1 つの path を、`path` の byte の順 (`LC_ALL=C sort` の順) に書く。directory も 1 行に書くので、空の directory も戻せる。
+
+```json
+{"path":"dump/db/a.dump","type":"file","mode":"0640","uid":1000,"gid":1000,"user":"<user>","group":"<group>","mtime":"2026-12-24T03:10:21.123456789Z","size":15728640,"sha256":"<digest>"}
+```
+
+| field | 書く行 | 内容 |
+|---|---|---|
+| `path` | 全て | `current/` の下の、保存先での名前 |
+| `type` | 全て | `file`、`dir`、`symlink`、`fifo`、`socket`、`char`、`block` のどれか。`zuke` が保存先に中身を置くのは `file` だけである |
+| `mode` | 全て | 権限。8 進の文字列で書く |
+| `uid`、`gid`、`user`、`group` | 全て | 所有者の番号と名前。名前が分からないときは、`user` と `group` を書かない |
+| `mtime` | 全て | RFC 3339 の形の、UTC の時刻。ナノ秒まで書く |
+| `xattrs` | xattr があるとき | xattr の名前から、base64 にした値への object。名前が `user.` で始まる xattr だけを書く。他の xattr は、ホストかファイルシステムのもので、サービスのアカウントでは戻せないためである |
+| `size`、`sha256` | `file` | 大きさ (byte) と、中身の digest (16 進)。保存先に中身が無いファイルには、`sha256` を書かない |
+| `link` | 他の path と hard link になっている `file` | hard link の組の番号。同じ番号の行は、同じファイルである |
+| `target` | `symlink` | symlink の先 |
+| `problem` | 写せなかったとき | `unreadable` (読めなかった)、`changing` (読んでいる間に変わり続けた)、`name-too-long` (名前が長すぎた) のどれか |
 
 ## 写すときの決まり
 
@@ -39,7 +88,6 @@
 - `zuke run` は、全てのファイルの処理を終えてから、snapshot を置き、`manifest-sha256.txt` を書き直し、`in-progress` を消す。snapshot がある時点だけが、戻せる時点である。
 - 元の mtime を、保存先のファイルにも付ける。S3 では object の metadata に、rclone と同じ名前と形式 (`mtime`、秒の小数) で付ける。`zuke` が無くても、rclone で時刻ごと戻せるようにするためである。ssh で届く保存先と mount されたパスでは、ファイルの mtime として付ける。
 - 写す元が空のときと、消えるファイルが実行の設定の `max_removed` を超えるときは、保存先を何も変えずに、失敗として終わる。写す元の mount が外れたときに、`current/` の全体を `history/` に移さないようにするためである。
-- 保存先で使えない名前 (UTF-8 として読めない名前、改行などの制御文字か backslash を含む名前) のファイルは、使えない byte を percent-encoding した名前で保存先に置く。snapshot には元の名前を書き、`zuke restore` は元の名前で戻す。S3 の key は UTF-8 でなければならず、改行か backslash を含む名前は `sha256sum -c` で照合できないためである。名前の変え方は `README.txt` に書く。
 
 ## 写せなかったファイル
 
@@ -50,8 +98,11 @@
 | ファイルを読めなかった | 保存先の前の中身を変えずに残し、snapshot に前回の内容を書いて印を付ける。結果を一部失敗にする |
 | directory の一覧を取れなかった | その directory の下のファイルを、読めなかったファイルと同じに扱う。消えたファイルとしては扱わない |
 | 読んでいる間に、ファイルの大きさか mtime が変わった | 読み直す。読み直しても変わり続けるときは、最後に読めた中身を置き、snapshot に印を付ける。結果に、変わり続けたファイルの数を入れる |
+| 変えた後の名前が、保存先の名前の長さの上限を超えた | 保存先に置かず、snapshot に印を付ける。結果を一部失敗にする |
 
+- snapshot の印は、`problem` の field である (「snapshot の形式」)。
 - 読めなかったファイルを消えたファイルとして扱わないのは、読めないだけで消えていないファイルを、`current/` から無くさないためである。
+- 名前が長すぎるファイルを、別の短い名前で置かないのは、`current/` をコピーするだけでは戻らないファイルを作らないためである。
 - 変わり続けるファイルを置くのは、追記が続くファイルが、1 度も保存先に置かれない状態を作らないためである。置いた中身は、途中で書き換わっている可能性がある。
 
 ## 途中で止まった実行の後

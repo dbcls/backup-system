@@ -35,6 +35,6 @@ docker compose exec server npm run build       # build する。route を変え�
 
 | directory | 内容 |
 |---|---|
-| `cli/` | `zuke`。Go の module で、entry point は `cmd/zuke/` にある |
+| `cli/` | `zuke`。Go の module で、entry point は `cmd/zuke/` に、package は `internal/` にある。package の役割は、各 package の先頭のコメントに書いてある |
 | `server/` | Zuke server。React Router のアプリで、route の一覧は `app/routes.ts` にある |
 | `docs/` | 仕様と手順 |
