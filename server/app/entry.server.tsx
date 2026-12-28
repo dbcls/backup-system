@@ -5,15 +5,24 @@ import { isbot } from "isbot"
 import { renderToPipeableStream } from "react-dom/server"
 import { type EntryContext, type HandleErrorFunction, isRouteErrorResponse, ServerRouter } from "react-router"
 
+import { loadConfig } from "./config.server"
+import { contentSecurityPolicy, newNonce } from "./csp"
 import { failureOf } from "./failure.server"
 
 export const streamTimeout = 5_000
 
 /**
- * Renders a page. This is the entry of React Router itself: a crawler waits
- * for the whole page, everybody else gets the shell as soon as it is ready,
- * and a render that has not finished a second after the timeout of the stream
- * is aborted. The file exists for `handleError` below.
+ * Renders a page, with the nonce that its inline script runs by.
+ *
+ * **The nonce is made here, once for the response**, and is in two places:
+ * the policy in the header, and the script elements that React Router and
+ * React write (`ServerRouter` hands it to `Scripts` and `ScrollRestoration`,
+ * and React writes it on what a streamed part arrives in). Nothing else in
+ * the page has it (`csp.ts`).
+ *
+ * The rest is the entry of React Router itself: a crawler waits for the whole
+ * page, everybody else gets the shell as soon as it is ready, and a render
+ * that has not finished a second after the timeout of the stream is aborted.
  */
 export default function handleRequest(
   request: Request,
@@ -21,6 +30,8 @@ export default function handleRequest(
   responseHeaders: Headers,
   routerContext: EntryContext,
 ) {
+  const nonce = newNonce()
+  responseHeaders.set("Content-Security-Policy", contentSecurityPolicy(nonce, loadConfig(process.env).auth.issuerUrl))
   responseHeaders.set("Content-Type", "text/html")
   if (request.method.toUpperCase() === "HEAD") {
     return new Response(null, { status: responseStatusCode, headers: responseHeaders })
@@ -35,8 +46,9 @@ export default function handleRequest(
     }, streamTimeout + 1000)
 
     const { pipe, abort } = renderToPipeableStream(
-      <ServerRouter context={routerContext} url={request.url} />,
+      <ServerRouter context={routerContext} url={request.url} nonce={nonce} />,
       {
+        nonce,
         [ready]() {
           shellRendered = true
           const body = new PassThrough({

@@ -1,0 +1,255 @@
+/**
+ * What the screens read of the runs and of the copies of the configuration
+ * files: the runs that the state of a service is decided from
+ * (`status.ts`), the history of the runs, and one run.
+ *
+ * **A page reads a bounded part of what a host sent.** The copy of a
+ * configuration file is as large as the host made it, and a service has as
+ * many hosts as sent a run. The state is decided from the newest
+ * `HOSTS_READ` copies of a service and the first `POLICIES_READ` policies of
+ * each.
+ */
+
+import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, ne, type SQL, sql } from "drizzle-orm"
+import { alias } from "drizzle-orm/pg-core"
+
+import type { Executor } from "~/db/client.server"
+import { hostConfig, run } from "~/db/schema"
+
+import { type CurrentPolicy, type PairRuns, type RunFacts, type ServiceSummary, type SizedRun, summarize } from "./status"
+
+export const HOSTS_READ = 50
+export const POLICIES_READ = 50
+
+/** The policies of the copies of the configuration files of the services, by service. */
+export async function currentPolicies(db: Executor, serviceIds: string[]): Promise<Map<string, CurrentPolicy[]>> {
+  const found = new Map<string, CurrentPolicy[]>()
+  if (serviceIds.length === 0) return found
+  // A copy is whatever the host sent: a field of another type is read as absent.
+  const answer = await db.execute<{ service_id: string, host: string, name: string | null, every: string | null, keep: string | null, destination: string | null }>(sql`
+    select
+      h.service_id,
+      h.host,
+      case when jsonb_typeof(p.value -> 'name') = 'string' then p.value ->> 'name' end as name,
+      case when jsonb_typeof(p.value -> 'every') = 'string' then p.value ->> 'every' end as every,
+      case when jsonb_typeof(p.value -> 'keep_snapshots') = 'number' then p.value ->> 'keep_snapshots' end as keep,
+      case when jsonb_typeof(p.value -> 'destination' -> 'name') = 'string' then p.value -> 'destination' ->> 'name' end as destination
+    from (
+      select service_id, host, config, row_number() over (partition by service_id order by started_at desc, host) as nth
+      from ${hostConfig}
+      where ${inArray(hostConfig.serviceId, serviceIds)}
+    ) h
+    cross join lateral jsonb_array_elements(
+      case when jsonb_typeof(h.config -> 'policies') = 'array' then h.config -> 'policies' else '[]'::jsonb end
+    ) with ordinality as p(value, ord)
+    where h.nth <= ${HOSTS_READ} and p.ord <= ${POLICIES_READ}
+    order by h.service_id, h.host, p.ord
+  `)
+  const seen = new Set<string>()
+  for (const row of answer.rows) {
+    if (row.name === null) continue
+    // A configuration file that names a policy twice is refused by `zuke`; the first one is kept here.
+    const key = JSON.stringify([row.service_id, row.host, row.name])
+    if (seen.has(key)) continue
+    seen.add(key)
+    const keep = row.keep === null ? Number.NaN : Number(row.keep)
+    const policies = found.get(row.service_id) ?? []
+    policies.push({
+      host: row.host,
+      name: row.name,
+      every: row.every,
+      keepSnapshots: Number.isSafeInteger(keep) && keep >= 0 ? keep : null,
+      destination: row.destination,
+    })
+    found.set(row.service_id, policies)
+  }
+  return found
+}
+
+const FACTS = {
+  serviceId: run.serviceId,
+  host: run.host,
+  policy: run.policy,
+  id: run.id,
+  status: run.status,
+  startedAt: run.startedAt,
+  finishedAt: run.finishedAt,
+  reason: run.reason,
+  destination: run.destination,
+}
+
+const SIZES = {
+  serviceId: run.serviceId,
+  host: run.host,
+  policy: run.policy,
+  startedAt: run.startedAt,
+  currentBytes: run.currentBytes,
+  historyBytes: run.historyBytes,
+  snapshotsCount: run.snapshotsCount,
+  snapshotsOldest: run.snapshotsOldest,
+  snapshotsNewest: run.snapshotsNewest,
+}
+
+/** The newest run of each host and policy of the services, among the runs that the filter keeps. */
+function newestFacts(db: Executor, serviceIds: string[], filter: SQL) {
+  return db
+    .selectDistinctOn([run.serviceId, run.host, run.policy], FACTS)
+    .from(run)
+    .where(and(inArray(run.serviceId, serviceIds), filter))
+    .orderBy(run.serviceId, run.host, run.policy, desc(run.startedAt), desc(run.id))
+}
+
+/** The newest run of each host and policy of the services that says both sizes. */
+function newestSizes(db: Executor, serviceIds: string[]) {
+  return db
+    .selectDistinctOn([run.serviceId, run.host, run.policy], SIZES)
+    .from(run)
+    .where(and(inArray(run.serviceId, serviceIds), isNotNull(run.currentBytes), isNotNull(run.historyBytes)))
+    .orderBy(run.serviceId, run.host, run.policy, desc(run.startedAt), desc(run.id))
+}
+
+/** The runs that the state of each host and policy of the services is decided from, by service. */
+export async function pairRuns(db: Executor, serviceIds: string[]): Promise<Map<string, PairRuns[]>> {
+  const found = new Map<string, Map<string, PairRuns>>()
+  if (serviceIds.length === 0) return new Map()
+  const [latest, finished, restorable, sized] = await Promise.all([
+    newestFacts(db, serviceIds, ne(run.status, "skipped")),
+    newestFacts(db, serviceIds, inArray(run.status, ["success", "partial", "failure"])),
+    newestFacts(db, serviceIds, inArray(run.status, ["success", "partial"])),
+    newestSizes(db, serviceIds),
+  ])
+
+  const pairOf = (row: { serviceId: string, host: string, policy: string }): PairRuns => {
+    const pairs = found.get(row.serviceId) ?? new Map<string, PairRuns>()
+    found.set(row.serviceId, pairs)
+    const key = JSON.stringify([row.host, row.policy])
+    const pair = pairs.get(key) ?? { host: row.host, policy: row.policy, latest: null, finished: null, restorable: null, sized: null }
+    pairs.set(key, pair)
+    return pair
+  }
+  const facts = ({ serviceId: _serviceId, host: _host, policy: _policy, ...rest }: typeof latest[number]): RunFacts => rest
+  for (const row of latest) pairOf(row).latest = facts(row)
+  for (const row of finished) pairOf(row).finished = facts(row)
+  for (const row of restorable) pairOf(row).restorable = facts(row)
+  for (const row of sized) {
+    const size: SizedRun = {
+      startedAt: row.startedAt,
+      // The filter keeps the rows that have both.
+      currentBytes: row.currentBytes ?? 0,
+      historyBytes: row.historyBytes ?? 0,
+      snapshotsCount: row.snapshotsCount,
+      snapshotsOldest: row.snapshotsOldest,
+      snapshotsNewest: row.snapshotsNewest,
+    }
+    pairOf(row).sized = size
+  }
+  return new Map([...found].map(([serviceId, pairs]) => [serviceId, [...pairs.values()]]))
+}
+
+/** What the list and the overview show of each of the services, by service. */
+export async function summariesOf(db: Executor, services: { id: string, backup: boolean, endedAt: Date | null }[]): Promise<Map<string, ServiceSummary>> {
+  const ids = services.map((one) => one.id)
+  const [policies, pairs] = await Promise.all([currentPolicies(db, ids), pairRuns(db, ids)])
+  return new Map(services.map((one) => [one.id, summarize({
+    backup: one.backup,
+    ended: one.endedAt !== null,
+    policies: policies.get(one.id) ?? [],
+    pairs: pairs.get(one.id) ?? [],
+  })]))
+}
+
+/**
+ * Whether a run that has no result stopped on the way: a later run of the same
+ * host and policy exists, and only one run of a policy goes on at a time.
+ */
+function stoppedOnTheWay(db: Executor): SQL<boolean> {
+  const later = alias(run, "later")
+  const laterRun = db
+    .select({ one: sql`1` })
+    .from(later)
+    .where(and(
+      eq(later.serviceId, run.serviceId),
+      eq(later.host, run.host),
+      eq(later.policy, run.policy),
+      gt(later.startedAt, run.startedAt),
+      ne(later.status, "skipped"),
+    ))
+  return sql<boolean>`(${run.status} = 'running' and ${exists(laterRun)})`
+}
+
+export interface RunLine {
+  id: string
+  host: string
+  policy: string
+  status: typeof run.$inferSelect.status
+  /** True for a run with no result that a later run of the same host and policy followed. */
+  stopped: boolean
+  startedAt: Date
+  finishedAt: Date | null
+  destination: string | null
+  reason: string | null
+  sentBytes: number | null
+  currentBytes: number | null
+  historyBytes: number | null
+}
+
+/** The runs of a service, newest first, from the given position. */
+export async function runsOf(db: Executor, serviceId: string, page: { offset: number, limit: number }): Promise<RunLine[]> {
+  return db
+    .select({
+      id: run.id,
+      host: run.host,
+      policy: run.policy,
+      status: run.status,
+      stopped: stoppedOnTheWay(db),
+      startedAt: run.startedAt,
+      finishedAt: run.finishedAt,
+      destination: run.destination,
+      reason: run.reason,
+      sentBytes: run.sentBytes,
+      currentBytes: run.currentBytes,
+      historyBytes: run.historyBytes,
+    })
+    .from(run)
+    .where(eq(run.serviceId, serviceId))
+    .orderBy(desc(run.startedAt), desc(run.id))
+    .limit(page.limit)
+    .offset(page.offset)
+}
+
+export async function countRuns(db: Executor, serviceId: string): Promise<number> {
+  const [counted] = await db.select({ total: count() }).from(run).where(eq(run.serviceId, serviceId))
+  return counted?.total ?? 0
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export type RunDetail = typeof run.$inferSelect & { stopped: boolean }
+
+/** One run of a service, or null when the service has no run with the id. */
+export async function findRun(db: Executor, serviceId: string, id: string): Promise<RunDetail | null> {
+  if (!UUID.test(id)) return null
+  const [found] = await db
+    .select({ row: run, stopped: stoppedOnTheWay(db) })
+    .from(run)
+    .where(and(eq(run.serviceId, serviceId), eq(run.id, id.toLowerCase())))
+  return found === undefined ? null : { ...found.row, stopped: found.stopped }
+}
+
+export interface ConfigCopy {
+  host: string
+  config: unknown
+  /** When the run that sent the copy started, by the clock of the host. */
+  startedAt: Date
+}
+
+/** The copies of the configuration files of the hosts of a service, by host. Up to `HOSTS_READ` of the newest. */
+export async function configCopiesOf(db: Executor, serviceId: string): Promise<ConfigCopy[]> {
+  const newest = await db
+    .select({ host: hostConfig.host, config: hostConfig.config, startedAt: hostConfig.startedAt })
+    .from(hostConfig)
+    .where(eq(hostConfig.serviceId, serviceId))
+    .orderBy(desc(hostConfig.startedAt), asc(hostConfig.host))
+    .limit(HOSTS_READ)
+  return newest.sort((a, b) => a.host < b.host ? -1 : a.host > b.host ? 1 : 0)
+}

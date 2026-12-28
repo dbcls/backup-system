@@ -1,10 +1,11 @@
 import { useEffect, useRef, useSyncExternalStore } from "react"
-import { Link, redirect, useSubmit } from "react-router"
+import { redirect, useSubmit } from "react-router"
 
 import { readActor, requireActor } from "~/auth/actor.server"
 import { invitationStep, type InvitationStep, KEPT_INVITATION } from "~/auth/invitation-link"
 import { acceptInvitation, type InvitationOutcome } from "~/auth/invitations.server"
 import { getDb } from "~/db/client.server"
+import { Callout, Card, Page, PageHeading, TextLink } from "~/ui"
 
 import type { Route } from "./+types/admins-invite"
 
@@ -54,11 +55,17 @@ export default function AdminsInvite({ loaderData, actionData }: Route.Component
   const outcome = useInvitationOutcome(loaderData.signedIn, actionData?.outcome)
 
   return (
-    <main className="space-y-4 p-4">
-      <h1 className="text-xl font-bold">管理者の招待</h1>
-      <p role="status">{outcome === null ? "招待リンクを確認しています。" : SAID[outcome]}</p>
-      {outcome !== null && <p><Link className="underline" to="/">トップへ</Link></p>}
-    </main>
+    <Page width="narrow">
+      <Card>
+        <PageHeading>管理者の招待</PageHeading>
+        <div className="mt-4 flex flex-col gap-4">
+          <Callout tone={outcome === null ? "info" : outcome === "already" ? "ok" : "critical"} role="status">
+            {outcome === null ? "招待リンクを確認しています。" : SAID[outcome]}
+          </Callout>
+          {outcome !== null && <p className="text-fs-body-sm"><TextLink to="/">サービスの一覧へ</TextLink></p>}
+        </div>
+      </Card>
+    </Page>
   )
 }
 

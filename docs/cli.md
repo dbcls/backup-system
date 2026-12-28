@@ -33,8 +33,8 @@
 - `zuke scan` が送るのは、directory の名前、directory ごとの数と大きさ、ホストの名前である。ファイルの名前と中身は送らない。
 - `zuke scan` は、`zuke run` と同じたどり方をする。symlink をたどらず、`zuke run` が保存先に中身を置くファイルを数える。ポリシーを決める前に実行するので、実行の設定の `sources[].exclude` は使わない。
 - `zuke scan` は、全ての深さの directory を送る。`--depth <n>` を付けると、指定した directory の n 段下までの directory だけを送る。`--depth` を付けても、たどるのは全てのファイルで、送らない directory の大きさは、上の directory に含まれる。深い directory の名前を Zuke server に送りたくないときと、Zuke server が、結果が大きすぎると返したときに使う。
-- Zuke server は、直近に更新されたファイルの大きさから、1 日に変わる量を見積もる ([screens.md](screens.md) の「ポリシーを調整する画面」)。写し始めた後は、Zuke server が、実行の結果の実際の値を表示する。
-- `zuke scan` は、送った後に、Zuke server が返した、ポリシーを調整する画面の URL を表示する。
+- Zuke server は、直近に更新されたファイルの大きさから、1 日に変わる量を見積もる ([screens.md](screens.md) の「ポリシーの調整」)。写し始めた後は、Zuke server が、実行の結果の実際の値を表示する。
+- `zuke scan` は、送った後に、Zuke server が返した、ポリシーの調整の画面の URL を表示する。
 - 終了コードは、読めなかった directory かファイルがあると 2、送れなかったときは 1 である。
 - Zuke server のアドレスと token の渡し方は 3 つある。
 

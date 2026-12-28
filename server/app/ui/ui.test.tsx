@@ -1,0 +1,191 @@
+import type { ReactNode } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { createRoutesStub } from "react-router"
+import { describe, expect, it } from "vitest"
+
+import { Breadcrumb, Button, Callout, CodeBlock, ConfirmButton, ExternalLink, Instant, pageOf, Pager, pageRange, StatusTag, Table, Tabs, Td, TextField, Th, Tr } from "./index"
+
+/** The markup of the parts: what a reader who does not see the screen is told. */
+function render(node: ReactNode, at = "/"): string {
+  const Stub = createRoutesStub([{ path: "*", Component: () => node }])
+  return renderToStaticMarkup(<Stub initialEntries={[at]} />)
+}
+
+describe("pageRange", () => {
+  it.each([
+    [1, 50, 0, { first: 0, last: 0 }],
+    [1, 50, 1, { first: 1, last: 1 }],
+    [1, 50, 50, { first: 1, last: 50 }],
+    [1, 50, 51, { first: 1, last: 50 }],
+    [2, 50, 51, { first: 51, last: 51 }],
+    [2, 50, 120, { first: 51, last: 100 }],
+    [9, 50, 120, { first: 120, last: 120 }],
+  ])("is right for page %d of %d a page with %d rows", (page, perPage, total, range) => {
+    expect(pageRange(page, perPage, total)).toStrictEqual(range)
+  })
+})
+
+describe("pageOf", () => {
+  it.each([
+    ["", 1],
+    ["?page=1", 1],
+    ["?page=2", 2],
+    ["?page=999999999", 999_999_999],
+    ["?page=0", 1],
+    ["?page=-2", 1],
+    ["?page=1.5", 1],
+    ["?page=2x", 1],
+    ["?page=%202", 1],
+    ["?page=1e3", 1],
+    ["?page=9999999999", 1],
+    ["?page=2&page=3", 2],
+  ])("reads %j as page %d", (search, page) => {
+    expect(pageOf(new URL(`https://zuke.example.jp/services/x/runs${search}`))).toBe(page)
+  })
+})
+
+describe("Pager", () => {
+  it("links to the page before and the page after, and says which rows are shown", () => {
+    const html = render(<Pager page={2} perPage={50} total={120} />)
+
+    expect(html).toContain("51–100 / 120")
+    expect(html).toMatch(/<a[^>]*href="\/"[^>]*>前へ<\/a>/)
+    expect(html).toMatch(/<a[^>]*href="\/\?page=3"[^>]*>次へ<\/a>/)
+  })
+
+  it("has no link past either end", () => {
+    const html = render(<Pager page={1} perPage={50} total={20} />)
+
+    expect(html).toContain("1–20 / 20")
+    expect(html).not.toContain("<a")
+    expect(html.match(/aria-disabled="true"/g)).toHaveLength(2)
+  })
+})
+
+describe("TextField", () => {
+  it("names the box by its label", () => {
+    const html = render(<TextField label="名前" name="label" />)
+    const id = /<label for="([^"]+)"/.exec(html)?.[1]
+
+    expect(id).toBeDefined()
+    expect(html).toMatch(new RegExp(`<input[^>]*id="${id ?? ""}"`))
+    expect(html).toMatch(/<input[^>]*name="label"/)
+    expect(html).not.toContain("aria-invalid")
+    expect(html).not.toContain("aria-describedby")
+  })
+
+  it("marks the box as invalid and ties the hint and the error to it", () => {
+    const html = render(<TextField label="名前" name="label" hint="100 文字まで" error="入力してください" />)
+    const described = /aria-describedby="([^"]+)"/.exec(html)?.[1]?.split(" ") ?? []
+
+    expect(html).toContain("aria-invalid=\"true\"")
+    expect(described).toHaveLength(2)
+    for (const id of described) expect(html).toContain(`id="${id}"`)
+    expect(html).toMatch(/<p[^>]*role="alert"[^>]*>.*入力してください<\/p>/)
+  })
+})
+
+describe("the parts that say a state", () => {
+  it("writes the name of a status beside its mark, whatever its color is", () => {
+    const html = render(<StatusTag tone="critical" mark="cross">失敗</StatusTag>)
+
+    expect(html).toContain("失敗")
+    expect(html).toContain("aria-hidden=\"true\"")
+  })
+
+  it("gives a notice the role that it was given, and none otherwise", () => {
+    expect(render(<Callout tone="critical" role="alert">外せません</Callout>)).toContain("role=\"alert\"")
+    expect(render(<Callout>説明</Callout>)).not.toContain("role=")
+  })
+
+  it("writes a time in Japan time with the instant in the markup, and a dash for no time", () => {
+    expect(render(<Instant iso="2026-12-24T03:15:00.000Z" />)).toContain("<time dateTime=\"2026-12-24T03:15:00.000Z\"")
+    expect(render(<Instant iso="2026-12-24T03:15:00.000Z" />)).toContain("2026/12/24 12:15")
+    expect(render(<Instant iso={null} />)).not.toContain("<time")
+  })
+})
+
+describe("Button", () => {
+  it("submits the form that it is in unless it is told otherwise", () => {
+    expect(render(<Button>登録する</Button>)).not.toContain("type=")
+    expect(render(<Button type="button">開く</Button>)).toContain("type=\"button\"")
+  })
+
+  it("says that it is disabled in both ways", () => {
+    const html = render(<Button disabled>使えない</Button>)
+
+    expect(html).toContain("disabled=\"\"")
+    expect(html).toContain("aria-disabled=\"true\"")
+  })
+})
+
+describe("ConfirmButton", () => {
+  it("sends its fields with a POST from the dialog only", () => {
+    const html = render(<ConfirmButton label="外す" title="外しますか" confirm="外す" fields={{ intent: "remove-owner", ownerId: "id-1" }}>外された人は見られなくなります。</ConfirmButton>)
+    const [before, dialog = ""] = html.split("<dialog")
+
+    // The button on the screen opens the dialog and sends nothing itself.
+    expect(before).toMatch(/<button[^>]*type="button"[^>]*>外す<\/button>/)
+    expect(before).not.toContain("<form")
+    expect(dialog).toMatch(/<form[^>]*method="post"/)
+    expect(dialog).toContain("<input type=\"hidden\" name=\"intent\" value=\"remove-owner\"/>")
+    expect(dialog).toContain("<input type=\"hidden\" name=\"ownerId\" value=\"id-1\"/>")
+    expect(dialog).toMatch(/<button[^>]*type="submit"[^>]*>外す<\/button>/)
+  })
+
+  it("names the dialog by its question, and offers the way out first", () => {
+    const html = render(<ConfirmButton label="外す" title="外しますか" confirm="外す" fields={{}}>説明</ConfirmButton>)
+    const labelledBy = /<dialog[^>]*aria-labelledby="([^"]+)"/.exec(html)?.[1] ?? ""
+
+    expect(html).toContain(`<h2 id="${labelledBy}"`)
+    expect(html.indexOf("やめる")).toBeLessThan(html.lastIndexOf("外す"))
+  })
+})
+
+describe("the parts that lead to another screen", () => {
+  it("marks the open tab, at its own address and at the addresses under it", () => {
+    const items = [{ label: "概要", to: "/services/x", end: true }, { label: "実行の履歴", to: "/services/x/runs" }]
+    const open = (at: string) => /<a aria-current="page"[^>]*>([^<]+)<\/a>/.exec(render(<Tabs label="サービスの画面" items={items} />, at))?.[1]
+
+    expect(open("/services/x")).toBe("概要")
+    expect(open("/services/x/runs")).toBe("実行の履歴")
+    expect(open("/services/x/runs/some-run")).toBe("実行の履歴")
+    expect(open("/services/x/settings")).toBeUndefined()
+  })
+
+  it("marks the last part of a breadcrumb as the open screen, with no link", () => {
+    const html = render(<Breadcrumb items={[{ label: "サービス", to: "/" }, { label: "humandbs" }]} />)
+
+    expect(html).toMatch(/<a[^>]*href="\/"[^>]*>サービス<\/a>/)
+    expect(html).toMatch(/<span aria-current="page"[^>]*>humandbs<\/span>/)
+  })
+
+  it("opens a link to another site in a new tab, without the referrer, and says so", () => {
+    const html = render(<ExternalLink href="https://example.jp/docs">docs</ExternalLink>)
+
+    expect(html).toContain("target=\"_blank\"")
+    expect(html).toContain("rel=\"noreferrer\"")
+    expect(html).toContain("(新しいタブで開きます)")
+  })
+})
+
+describe("the parts that hold values", () => {
+  it("gives a table its caption and its column headings their scope", () => {
+    const html = render(
+      <Table caption="担当者">
+        <thead><tr><Th>名前</Th></tr></thead>
+        <tbody><Tr><Td>alice</Td></Tr></tbody>
+      </Table>,
+    )
+
+    expect(html).toContain("<caption class=\"sr-only\">担当者</caption>")
+    expect(html).toContain("<th scope=\"col\"")
+  })
+
+  it("holds exactly the text that is copied to a host", () => {
+    const html = render(<CodeBlock label="実行の設定" testId="first-config">{"{\n  \"a\": 1\n}\n"}</CodeBlock>)
+
+    expect(html).toMatch(/<pre[^>]*data-testid="first-config"[^>]*>\{\n {2}&quot;a&quot;: 1\n\}\n<\/pre>/)
+    expect(html).toContain("aria-label=\"実行の設定\"")
+  })
+})

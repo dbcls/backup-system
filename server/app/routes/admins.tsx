@@ -6,6 +6,7 @@ import { invitationPath } from "~/auth/invitation-link"
 import { cancelInvitation, createInvitation, openInvitations } from "~/auth/invitations.server"
 import { loadConfig } from "~/config.server"
 import { getDb } from "~/db/client.server"
+import { Button, Callout, Card, CodeBlock, ConfirmButton, EmptyNotice, Instant, Lead, Mono, SectionHeading, Table, Td, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/admins"
 
@@ -94,109 +95,112 @@ export function meta() {
   return [{ title: "管理者 - Zuke" }]
 }
 
-/** The same text on the server and in every browser, whatever its time zone. */
-const TIME = new Intl.DateTimeFormat("ja-JP", {
-  timeZone: "Asia/Tokyo",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-})
-
-function time(value: string): string {
-  return TIME.format(new Date(value))
-}
-
-function confirmed(question: string) {
-  return (event: React.SyntheticEvent) => {
-    if (!window.confirm(question)) event.preventDefault()
-  }
-}
-
-const CELL = "border-b px-2 py-1 text-left"
-const BUTTON = "rounded border px-2 py-1"
-
 export default function Admins({ loaderData, actionData }: Route.ComponentProps) {
   const { admins, invitations } = loaderData
+  const refused = actionData?.status === "refused"
 
   return (
-    <main className="space-y-6 p-4">
-      <h1 className="text-xl font-bold">管理者</h1>
+    <>
       {actionData !== undefined && (
-        <p role="status">{SAID[actionData.status === "ok" ? actionData.done : actionData.reason]}</p>
+        <Callout tone={refused ? "critical" : "ok"} role={refused ? "alert" : "status"}>
+          {SAID[actionData.status === "ok" ? actionData.done : actionData.reason]}
+        </Callout>
       )}
 
-      <table>
-        <thead>
-          <tr>
-            <th className={CELL}>アカウント名</th>
-            <th className={CELL}>表示名</th>
-            <th className={CELL}>追加日時</th>
-            <th className={CELL}>最終利用日時</th>
-            <th className={CELL}>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {admins.map((admin) => (
-            <tr key={admin.sub}>
-              <td className={CELL}>{admin.accountName}</td>
-              <td className={CELL}>{admin.name}</td>
-              <td className={CELL}>{time(admin.since)}</td>
-              <td className={CELL}>{admin.lastSeen === null ? "なし" : time(admin.lastSeen)}</td>
-              <td className={CELL}>
-                <Form method="post" onSubmit={confirmed(`${admin.name} を管理者から外しますか?`)}>
-                  <input type="hidden" name="sub" value={admin.sub} />
-                  <button className={BUTTON} name="intent" value="revoke-admin">外す</button>
-                </Form>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <Card>
+        <SectionHeading>管理者</SectionHeading>
+        <div className="mt-2">
+          <Lead>管理者は、全てのサービスを見て、保存先と通知先を登録します。自分自身と、最後の 1 人は外せません。</Lead>
+        </div>
+        <div className="mt-3">
+          <Table caption="管理者">
+            <thead>
+              <tr>
+                <Th>DDBJ account の名前</Th>
+                <Th>表示の名前</Th>
+                <Th>追加した日時</Th>
+                <Th>最後に使った日時</Th>
+                <Th />
+              </tr>
+            </thead>
+            <tbody>
+              {admins.map((admin) => (
+                <Tr key={admin.sub}>
+                  <Td nowrap><Mono>{admin.accountName}</Mono></Td>
+                  <Td>{admin.name}</Td>
+                  <Td nowrap><Instant iso={admin.since} /></Td>
+                  <Td nowrap><Instant iso={admin.lastSeen} /></Td>
+                  <Td align="right">
+                    <ConfirmButton
+                      label="外す"
+                      kind="quiet"
+                      size="xs"
+                      title={`${admin.name} を管理者から外しますか`}
+                      confirm="外す"
+                      fields={{ intent: "revoke-admin", sub: admin.sub }}
+                    >
+                      外された人は、担当者でないサービスを見られなくなります。
+                    </ConfirmButton>
+                  </Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        </div>
+      </Card>
 
-      <section className="space-y-2">
-        <h2 className="font-bold">招待リンク</h2>
-        <p>招待リンクを開いてログインした人が、管理者になります。1 回だけ使え、7 日で期限が切れます。</p>
-        <Form method="post">
-          <button className={BUTTON} name="intent" value="create-invitation">招待リンクを作る</button>
+      <Card>
+        <SectionHeading>招待リンク</SectionHeading>
+        <div className="mt-2">
+          <Lead>招待リンクを開いてログインした人が、管理者になります。1 回だけ使え、7 日で期限が切れます。</Lead>
+        </div>
+        <Form method="post" className="mt-4">
+          <Button name="intent" value="create-invitation" icon="plus">招待リンクを作る</Button>
         </Form>
         {actionData?.status === "ok" && actionData.done === "invited" && (
-          <p>
-            このリンクは今だけ表示します。
-            <code className="block break-all">{actionData.link}</code>
-          </p>
+          <div className="mt-4 flex flex-col gap-2">
+            <Callout tone="warn">このリンクは、今だけ表示します。コピーして、招待する相手に渡してください。</Callout>
+            <CodeBlock label="招待リンク">{actionData.link}</CodeBlock>
+          </div>
         )}
-        {invitations.length === 0
-          ? <p>使える招待リンクはありません。</p>
-          : (
-              <table>
-                <thead>
-                  <tr>
-                    <th className={CELL}>作った人</th>
-                    <th className={CELL}>作成日時</th>
-                    <th className={CELL}>期限</th>
-                    <th className={CELL}>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {invitations.map((one) => (
-                    <tr key={one.id}>
-                      <td className={CELL}>{one.createdByName}</td>
-                      <td className={CELL}>{time(one.createdAt)}</td>
-                      <td className={CELL}>{time(one.expiresAt)}</td>
-                      <td className={CELL}>
-                        <Form method="post" onSubmit={confirmed("この招待リンクを取り消しますか?")}>
-                          <input type="hidden" name="invitationId" value={one.id} />
-                          <button className={BUTTON} name="intent" value="cancel-invitation">取り消す</button>
-                        </Form>
-                      </td>
+        <div className="mt-4">
+          {invitations.length === 0
+            ? <EmptyNotice>使える招待リンクはありません。</EmptyNotice>
+            : (
+                <Table caption="使える招待リンク">
+                  <thead>
+                    <tr>
+                      <Th>作った人</Th>
+                      <Th>作った日時</Th>
+                      <Th>期限</Th>
+                      <Th />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-      </section>
-    </main>
+                  </thead>
+                  <tbody>
+                    {invitations.map((one) => (
+                      <Tr key={one.id}>
+                        <Td>{one.createdByName}</Td>
+                        <Td nowrap><Instant iso={one.createdAt} /></Td>
+                        <Td nowrap><Instant iso={one.expiresAt} /></Td>
+                        <Td align="right">
+                          <ConfirmButton
+                            label="取り消す"
+                            kind="quiet"
+                            size="xs"
+                            title="この招待リンクを取り消しますか"
+                            confirm="取り消す"
+                            fields={{ intent: "cancel-invitation", invitationId: one.id }}
+                          >
+                            取り消したリンクを開いても、管理者になりません。
+                          </ConfirmButton>
+                        </Td>
+                      </Tr>
+                    ))}
+                  </tbody>
+                </Table>
+              )}
+        </div>
+      </Card>
+    </>
   )
 }

@@ -2,16 +2,14 @@ import { createHash } from "node:crypto"
 
 import { beforeEach, describe, expect, it } from "vitest"
 
-import { parseRunReport } from "~/api/run-report"
-import { storeRun } from "~/api/runs.server"
 import { scanLimits, storeScan } from "~/api/scans.server"
 import { getDb } from "~/db/client.server"
 import { emptyDatabase } from "~/db/_empty.server"
 import { seedService } from "~/db/_seed.server"
 
-import { directoriesUnder, recentRuns, scansOf } from "./services.server"
+import { directoriesUnder, scansOf } from "./services.server"
 
-/** What the pages of a service read of the scan results and the runs that the hosts sent. */
+/** What the screens of a service read of the scan results that the hosts sent. */
 const db = getDb()
 
 interface Line {
@@ -43,21 +41,6 @@ async function storeResult(serviceId: string, sketch: { host?: string, root?: st
     for (const line of text) yield await Promise.resolve(line)
   })()
   await storeScan(db, serviceId, source, createHash("sha256").update(text.join("\n")).digest("hex"), scanLimits(1000))
-}
-
-async function storeStart(serviceId: string, index: number, sketch: { host?: string, policy?: string } = {}): Promise<string> {
-  const id = `00000000-0000-4000-8000-${index.toString().padStart(12, "0")}`
-  const parsed = parseRunReport({
-    zuke_version: "1.2.3",
-    host: sketch.host ?? "host-a",
-    policy: sketch.policy ?? "daily",
-    status: "running",
-    started_at: new Date(Date.UTC(2026, 11, 1, 0, index)).toISOString(),
-    config: { service: { id: serviceId }, policies: [{ name: sketch.policy ?? "daily", destination: { name: "object-storage" } }] },
-  })
-  if (!parsed.ok) throw new Error(parsed.message)
-  await storeRun(db, serviceId, id, parsed.report)
-  return id
 }
 
 beforeEach(async () => {
@@ -152,27 +135,5 @@ describe("directoriesUnder", () => {
 
     expect((await directoriesUnder(db, first?.id ?? "", ".", 100)).directories.map((one) => one.path)).toStrictEqual(["only-in-first"])
     expect((await directoriesUnder(db, second?.id ?? "", ".", 100)).directories.map((one) => one.path)).toStrictEqual(["only-in-second"])
-  })
-})
-
-describe("recentRuns", () => {
-  it("returns the newest runs first, as many as asked for", async () => {
-    const service = await seedService()
-    const ids: string[] = []
-    for (const index of [3, 1, 5, 2, 4]) ids[index] = await storeStart(service.id, index)
-
-    const runs = await recentRuns(db, service.id, 3)
-
-    expect(runs.map((one) => one.id)).toStrictEqual([ids[5], ids[4], ids[3]])
-    expect(runs[0]).toMatchObject({ host: "host-a", policy: "daily", status: "running", destination: "object-storage", finishedAt: null, sentBytes: null })
-  })
-
-  it("returns every run when there are fewer than asked for, and none of another service", async () => {
-    const mine = await seedService("mine")
-    const theirs = await seedService("theirs")
-    const id = await storeStart(mine.id, 1)
-    await storeStart(theirs.id, 2)
-
-    expect((await recentRuns(db, mine.id, 20)).map((one) => one.id)).toStrictEqual([id])
   })
 })

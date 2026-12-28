@@ -7,6 +7,7 @@ import { emptyDatabase } from "~/db/_empty.server"
 import { getDb } from "~/db/client.server"
 import { COMMAND_LINE_ACTOR } from "~/events.server"
 import Admins, { action, loader } from "~/routes/admins"
+import { loader as frameLoader } from "~/routes/admins-frame"
 import { action as accept } from "~/routes/admins-invite"
 
 import { grantAdmin, isAdmin, listAdmins } from "./admins.server"
@@ -54,6 +55,9 @@ describe("the list of administrators", () => {
     const cookie = await signedIn(OTHER)
 
     expect(await statusThrown(() => loader(args(cookie)))).toBe(403)
+    // The frame around the screens of the administrators asks for one itself.
+    expect(await statusThrown(() => frameLoader(args(cookie)))).toBe(403)
+    expect(await statusThrown(() => frameLoader(args(null)))).toBe(302)
     const writes: Record<string, string>[] = [{ intent: "create-invitation" }, { intent: "revoke-admin", sub: ADMIN.sub }]
     for (const fields of writes) {
       expect(await statusThrown(() => action(args(cookie, fields)))).toBe(403)

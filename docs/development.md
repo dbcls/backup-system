@@ -49,6 +49,8 @@ docker compose exec server npm run typecheck   # 型を検査する
 docker compose exec server npm test            # vitest の unit と db のテスト
 docker compose exec server npm run test:live   # 動いている Zuke server と Keycloak に対するテスト
 docker compose exec server npm run build       # build する
+docker compose exec server npm run samples:add -- <DDBJ account の名前>   # 見本のサービスを、開発用の database に入れる
+docker compose exec server npm run samples:remove                        # 見本のサービスを消す
 docker compose --profile e2e run --rm e2e      # Playwright でブラウザのテストを実行する
 ```
 
@@ -60,12 +62,22 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 - schema (`server/app/db/schema/`) を変えたら、`docker compose exec server npm run db:generate` で migration を `server/drizzle/` に作り、`npm run db:migrate:dev` で 2 つの database に適用する。migration は、適用の後に、Zuke server が接続する role の権限も設定し直す。追記だけにする表を足すときは、`server/app/db/grants.server.ts` に `REVOKE` を足す。
 - `Dockerfile` か `compose.yml` を変えたら、`docker compose build` と `docker compose up -d` で image と container を作り直す。container の中で手で入れた package は、container を作り直すと消える。
 - Zuke server の依存を変えたら、`docker compose exec server npm install` で `package-lock.json` を更新し、`docker compose restart server` で dev サーバーに読み込ませる。
+- `samples:add` は、サービスの状態ごとの見本のサービスと、実行の結果を入れ、渡した DDBJ account を担当者にする。その account でログインすると、一覧に表示される。見本のサービスは、名前が `zuke-samples` の担当者を持ち、`samples:remove` は、その担当者がいるサービスを消す。
+
+## 画面の作り方
+
+- 色、文字の大きさ、余白、角丸は、`server/app/app.css` の token で決め、画面は token から出来る class だけを使う。値は、BSI の他のサイト (db-portal、bsllmner-viewer) と同じにしてある。
+- 画面は、`server/app/ui/` の部品を並べて作る。ボタン、入力欄、表、状態の Tag のような要素を、画面ごとに書かない。header と footer は `server/app/shell/` にある。
+- 画面に `style` の属性を書かない。Content-Security-Policy が inline の style を断るので、ブラウザが無視する ([server.md](server.md) の「ログインと権限」)。
+- 状態は、色だけで伝えない。形と名前を付ける。
+- 消す操作と、token の発行し直しは、`ConfirmButton` で、何が起きるかを表示してから送る。
+- `http://localhost:5173/_design` は、token と、全ての部品を並べた画面である。開発のときだけ開ける。部品を変えたら、この画面で確かめる。
 
 ## `zuke` から Zuke server に送る
 
 `cli` の container の `zuke` から、`server` の container に結果を送って確かめる手順である。
 
-1. ブラウザでログインしてサービスを登録し、最初の実行の設定を `zuke.json` としてダウンロードする。
+1. ブラウザでログインしてサービスを登録し、ホストへの導入の画面で、最初の実行の設定を `zuke.json` としてダウンロードする。
 2. `zuke.json` を `cli` の container に置き、`server.url` を `http://server:<ZUKE_SERVER_PORT>` に書き換える。Zuke server が書く `server.url` はブラウザから見たアドレスで、`cli` の container からは `server` という名前で届くためである。
 3. `docker compose exec cli ./zuke scan --config <zuke.json> <directory>` を実行する。`zuke run` を試すときは、`zuke.json` に `policies` を書き足す ([config.md](config.md))。
 
@@ -77,7 +89,8 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 | `server/` | Zuke server。React Router のアプリで、route の一覧は `app/routes.ts` にある |
 | `server/app/api/` | `zuke` から受け取る request の検査と保存 ([api.md](api.md)) |
 | `server/app/auth/` | ログイン、session、管理者、招待リンク |
-| `server/app/services/` | サービスの登録、担当者、token、最初の実行の設定 |
+| `server/app/services/` | サービスの登録、担当者、token、最初の実行の設定。届いた実行から、サービスの状態を決める処理 |
+| `server/app/ui/`、`server/app/shell/` | 画面の部品と、header と footer |
 | `server/app/db/schema/` | 表の定義 ([data-model.md](data-model.md))。migration は `server/drizzle/` にある |
 | `server/scripts/` | migration の適用と、管理者の追加と削除 |
 | `server/tests/e2e/` | ブラウザのテスト |

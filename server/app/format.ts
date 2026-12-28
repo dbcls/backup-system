@@ -26,11 +26,77 @@ export function formatNumber(value: number): string {
   return NUMBER.format(value)
 }
 
-/** What a run shows for its status (`docs/screens.md`). */
-export const RUN_STATUS_LABEL = {
-  running: "実行中",
-  success: "成功",
-  partial: "一部失敗",
-  failure: "失敗",
-  skipped: "見送り",
-} as const
+const SIZE_UNITS = ["KiB", "MiB", "GiB", "TiB", "PiB"] as const
+
+/**
+ * A size in bytes with three significant digits and a unit of 1,024:
+ * `512 B`, `1.50 KiB`, `84.0 GiB`, `9.31 TiB`. A value of 1,000 or more goes
+ * to the next unit, so that the number never has more than three digits before
+ * the point.
+ */
+export function formatSize(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`
+  let value = bytes / 1024
+  let unit = 0
+  while (value >= 999.5 && unit < SIZE_UNITS.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  const digits = value >= 99.95 ? 0 : value >= 9.995 ? 1 : 2
+  return `${value.toFixed(digits)} ${SIZE_UNITS[unit] ?? ""}`
+}
+
+const DURATION = /^(?:\d+[smhd])+$/
+const DURATION_PART = /(\d+)([smhd])/g
+const UNIT_SECONDS = { s: 1, m: 60, h: 3600, d: 86_400 } as const
+
+/**
+ * A duration of a configuration file (`30s`, `5m`, `1h`, `1d`, `1h30m`) in
+ * seconds. Null for a text that is no duration, or for one too long to count.
+ */
+export function durationSeconds(text: string): number | null {
+  if (!DURATION.test(text)) return null
+  let seconds = 0
+  for (const [, digits, unit] of text.matchAll(DURATION_PART)) {
+    seconds += Number(digits) * UNIT_SECONDS[unit as keyof typeof UNIT_SECONDS]
+  }
+  return Number.isSafeInteger(seconds) ? seconds : null
+}
+
+const DURATION_UNITS = [
+  { seconds: 86_400, name: "日" },
+  { seconds: 3600, name: "時間" },
+  { seconds: 60, name: "分" },
+  { seconds: 1, name: "秒" },
+] as const
+
+/**
+ * A length of time in its largest unit, and in the next one when that is not
+ * zero: `36 分`, `1 時間 5 分`, `30 日`, `0 秒`. A part of a second is dropped.
+ */
+export function formatDuration(seconds: number): string {
+  let rest = Math.max(0, Math.floor(seconds))
+  const first = DURATION_UNITS.findIndex((unit) => rest >= unit.seconds)
+  if (first === -1) return "0 秒"
+  const parts: string[] = []
+  for (const unit of DURATION_UNITS.slice(first, first + 2)) {
+    const count = Math.floor(rest / unit.seconds)
+    rest -= count * unit.seconds
+    if (count > 0) parts.push(`${formatNumber(count)} ${unit.name}`)
+  }
+  return parts.join(" ")
+}
+
+const SNAPSHOT = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/
+
+/**
+ * The time that the name of a snapshot says (`20261224T031500Z`), in the form
+ * that `formatInstant` reads. Null for a name of another form.
+ */
+export function snapshotInstant(name: string): string | null {
+  const parts = SNAPSHOT.exec(name)
+  if (parts === null) return null
+  const [, year, month, day, hour, minute, second] = parts
+  const iso = `${year}-${month}-${day}T${hour}:${minute}:${second}Z`
+  return Number.isNaN(Date.parse(iso)) ? null : iso
+}

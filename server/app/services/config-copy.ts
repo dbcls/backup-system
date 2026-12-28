@@ -1,0 +1,58 @@
+/**
+ * The copy of a configuration file as text, with its fields in the order of
+ * the file.
+ *
+ * Postgres keeps a JSON object with its keys sorted, so the copy comes back
+ * with `policies` before `service`. An owner reads the copy beside the file
+ * on the host, and writes a new file from it after losing a host, so the
+ * fields are put back in the order that `docs/config.md` lists them.
+ */
+
+type Order = readonly string[]
+
+const TOP: Order = ["service", "server", "before", "policies"]
+const SERVICE: Order = ["id", "label"]
+const SERVER: Order = ["url", "token"]
+const COMMAND: Order = ["command", "cwd", "env", "timeout"]
+const POLICY: Order = ["name", "every", "keep_snapshots", "max_removed", "lock_file", "before", "sources", "destination"]
+const SOURCE: Order = ["name", "path", "exclude"]
+const DESTINATION: Order = ["name", "type", "endpoint", "bucket", "prefix", "region", "storage_class", "credentials_file", "host", "path"]
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/**
+ * The object with the fields of `order` first, and every other field after
+ * them as it was. `inner` puts the values of some fields in order too.
+ */
+function ordered(value: unknown, order: Order, inner: Record<string, (value: unknown) => unknown> = {}): unknown {
+  if (!isRecord(value)) return value
+  const keys = [...order.filter((key) => Object.hasOwn(value, key)), ...Object.keys(value).filter((key) => !order.includes(key))]
+  return Object.fromEntries(keys.map((key) => [key, inner[key]?.(value[key]) ?? value[key]]))
+}
+
+function each(value: unknown, one: (value: unknown) => unknown): unknown {
+  return Array.isArray(value) ? value.map(one) : value
+}
+
+const commands = (value: unknown) => each(value, (one) => ordered(one, COMMAND))
+
+/** The copy in the order of a configuration file. A copy of another shape is returned with its values as they are. */
+export function inFileOrder(config: unknown): unknown {
+  return ordered(config, TOP, {
+    service: (value) => ordered(value, SERVICE),
+    server: (value) => ordered(value, SERVER),
+    before: commands,
+    policies: (value) => each(value, (policy) => ordered(policy, POLICY, {
+      before: commands,
+      sources: (sources) => each(sources, (source) => ordered(source, SOURCE)),
+      destination: (destination) => ordered(destination, DESTINATION),
+    })),
+  })
+}
+
+/** The copy as the text of a configuration file. */
+export function configCopyText(config: unknown): string {
+  return `${JSON.stringify(inFileOrder(config), null, 2)}\n`
+}

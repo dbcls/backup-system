@@ -2,7 +2,7 @@ import { requireAdmin } from "~/auth/actor.server"
 import { getDb } from "~/db/client.server"
 import type { EventAction } from "~/db/schema"
 import { listEvents } from "~/events.server"
-import { formatInstant } from "~/format"
+import { Card, EmptyNotice, Instant, Lead, Mono, SectionHeading, Soft, Table, Td, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/events"
 
@@ -20,7 +20,8 @@ export async function loader({ request }: Route.LoaderArgs) {
       occurredAt: one.occurredAt.toISOString(),
       actor: one.actorAccountName === "" ? one.actorName : `${one.actorName} (${one.actorAccountName})`,
       action: one.action,
-      subject: subjectOf(one.subjectType, one.subjectId, one.detail),
+      subject: subjectOf(one.subjectType, one.detail),
+      subjectId: one.subjectId,
       about: aboutOf(one.action, one.detail),
     })),
   }
@@ -31,10 +32,9 @@ function textOf(detail: Record<string, unknown>, key: string): string | null {
   return typeof value === "string" && value !== "" ? value : null
 }
 
-/** What a record was about: the name at the time, with the id that does not change. */
-function subjectOf(type: string, id: string, detail: Record<string, unknown>): string {
-  const name = type === "service" ? textOf(detail, "label") : textOf(detail, "name") ?? textOf(detail, "accountName")
-  return name === null ? id : `${name} (${id})`
+/** The name that the subject of a record had at the time. The id, which does not change, is beside it. */
+function subjectOf(type: string, detail: Record<string, unknown>): string | null {
+  return type === "service" ? textOf(detail, "label") : textOf(detail, "name") ?? textOf(detail, "accountName")
 }
 
 /** What else a record says, for the operations that are about one owner of a service. */
@@ -53,41 +53,53 @@ const ACTION_LABEL: Record<EventAction, string> = {
   "reissue-token": "token を発行し直す",
 }
 
+export function meta() {
+  return [{ title: "操作の記録 - Zuke" }]
+}
+
 export default function Events({ loaderData }: Route.ComponentProps) {
   const { events, shown } = loaderData
 
   return (
-    <main className="mx-auto max-w-5xl p-6">
-      <h1 className="mb-4 text-2xl font-bold">操作の記録</h1>
-      {events.length === 0
-        ? <p>操作の記録はありません。</p>
-        : (
-            <>
-              {events.length >= shown && <p className="mb-2 text-sm">{`新しい順に ${shown} 件を表示しています。`}</p>}
-              <table className="w-full border-collapse text-left">
-                <thead>
-                  <tr className="border-b">
-                    <th className="p-2">日時</th>
-                    <th className="p-2">操作した人</th>
-                    <th className="p-2">操作</th>
-                    <th className="p-2">対象</th>
-                    <th className="p-2">詳細</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {events.map((one) => (
-                    <tr key={one.id} className="border-b align-top">
-                      <td className="p-2">{formatInstant(one.occurredAt)}</td>
-                      <td className="p-2">{one.actor}</td>
-                      <td className="p-2">{ACTION_LABEL[one.action]}</td>
-                      <td className="p-2">{one.subject}</td>
-                      <td className="p-2">{one.about}</td>
+    <Card>
+      <SectionHeading>操作の記録</SectionHeading>
+      <div className="mt-2">
+        <Lead>誰が見られるかと、誰が結果を送れるかを変えた操作の記録です。</Lead>
+      </div>
+      <div className="mt-3">
+        {events.length === 0
+          ? <EmptyNotice>操作の記録はありません。</EmptyNotice>
+          : (
+              <>
+                {events.length >= shown && <p className="mb-2 text-fs-label text-ink-soft">{`新しい順に ${shown} 件を表示しています。`}</p>}
+                <Table caption="操作の記録">
+                  <thead>
+                    <tr>
+                      <Th>日時</Th>
+                      <Th>操作した人</Th>
+                      <Th>操作</Th>
+                      <Th>対象</Th>
+                      <Th>詳細</Th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          )}
-    </main>
+                  </thead>
+                  <tbody>
+                    {events.map((one) => (
+                      <Tr key={one.id}>
+                        <Td nowrap><Instant iso={one.occurredAt} /></Td>
+                        <Td>{one.actor}</Td>
+                        <Td nowrap>{ACTION_LABEL[one.action]}</Td>
+                        <Td>
+                          {one.subject}
+                          <span className="block text-fs-label break-all text-ink-soft"><Mono>{one.subjectId}</Mono></span>
+                        </Td>
+                        <Td>{one.about === "" ? <Soft>–</Soft> : one.about}</Td>
+                      </Tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </>
+            )}
+      </div>
+    </Card>
   )
 }

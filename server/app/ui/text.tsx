@@ -1,0 +1,46 @@
+import type { ReactNode } from "react"
+import { Link, type To } from "react-router"
+
+import { formatInstant } from "~/format"
+
+import { cn } from "./cn"
+import { Icon } from "./icons"
+
+const LINK = "text-brand underline-offset-2 hover:text-brand-deep hover:underline"
+
+/** A link to another screen of the Zuke server. */
+export function TextLink({ to, children }: { to: To, children: ReactNode }) {
+  return <Link to={to} className={cn(LINK, "font-semibold")}>{children}</Link>
+}
+
+/** A link to another site. It opens in a new tab, and says so. */
+export function ExternalLink({ href, children }: { href: string, children: ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className={LINK}>
+      {children}
+      <Icon name="external" size="sm" className="ml-1" />
+      <span className="sr-only">(新しいタブで開きます)</span>
+    </a>
+  )
+}
+
+/** A value that is read letter by letter: an id, a path, the name of a host, a command. */
+export function Mono({ children }: { children: ReactNode }) {
+  return <span className="font-mono text-[0.93em] tracking-mono">{children}</span>
+}
+
+/** What stands in a cell or a line for a value that there is none of. */
+export function Dash() {
+  return <span className="text-ink-softer">–</span>
+}
+
+/** A time, in Japan time. Null is a time that has not come, drawn as a dash. */
+export function Instant({ iso }: { iso: string | null }) {
+  if (iso === null) return <Dash />
+  return <time dateTime={iso} className="font-mono text-fs-label tracking-mono whitespace-nowrap">{formatInstant(iso)}</time>
+}
+
+/** Text that says less than the text beside it: a unit, a note, a count. */
+export function Soft({ children }: { children: ReactNode }) {
+  return <span className="text-ink-soft">{children}</span>
+}

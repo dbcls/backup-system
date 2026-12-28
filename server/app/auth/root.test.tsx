@@ -93,4 +93,25 @@ describe("the header", () => {
   it("links an administrator to the list of administrators", () => {
     expect(render({ name: "Curator", accountName: "", isAdmin: true })).toContain("href=\"/admins\"")
   })
+
+  it.each([
+    ["/", "サービス"],
+    ["/services/new", "サービス"],
+    ["/services/0199b0a0-0000-7000-8000-000000000001/runs", "サービス"],
+    ["/admins", "管理者"],
+    ["/admins/events", "管理者"],
+  ])("marks the part that %s is in", (path, label) => {
+    const Stub = createRoutesStub([{ path: "*", id: "root", Component: App as never }])
+    const html = renderToStaticMarkup(<Stub initialEntries={[path]} hydrationData={{ loaderData: { root: { actor: { name: "Curator", accountName: "curator", isAdmin: true } } } }} />)
+
+    expect(/<a[^>]*aria-current="page"[^>]*>([^<]+)<\/a>/.exec(html)?.[1]).toBe(label)
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1)
+  })
+
+  it("has the link that skips to the content, and the organizations in the footer", () => {
+    const html = render(null)
+
+    expect(html).toContain("href=\"#main\"")
+    for (const logo of ["/logos/bsi.svg", "/logos/ddbj.svg", "/logos/dbcls.svg"]) expect(html).toContain(`src="${logo}"`)
+  })
 })

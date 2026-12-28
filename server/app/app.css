@@ -1,1 +1,152 @@
 @import "tailwindcss";
+@import "@fontsource-variable/noto-sans-jp/index.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+@import "@fontsource/ibm-plex-mono/latin-600.css";
+
+/*
+ * Design tokens (Tailwind v4 @theme). The values are the ones that the other
+ * sites of BSI use, so that the Zuke server reads as one of them. Tailwind
+ * makes a utility class from each variable: --color-brand becomes bg-brand,
+ * text-brand and border-brand, --spacing-page-gutter becomes px-page-gutter,
+ * and --text-fs-h1 becomes text-fs-h1.
+ *
+ * A screen names a token and writes no color or pixel value of its own. A new
+ * value is added here first.
+ */
+@theme {
+  /* === Colors ============================================================ */
+  --color-brand:        #6F4392;  /* primary button, link, the rule beside a heading */
+  --color-brand-deep:   #502E6B;  /* hover of what is brand, strong text */
+  --color-brand-light:  #A987C5;
+  --color-brand-tint:   #E7DDF4;  /* the halo of a focused box */
+  --color-brand-soft:   #F4F2FA;  /* hover of what is white, the rule between rows */
+
+  --color-ink:        #1A1726;  /* headings and text */
+  --color-ink-mid:    #3F3B4F;  /* secondary text */
+  --color-ink-soft:   #6E6A7B;  /* labels, times, hints */
+  --color-ink-softer: #9C99A6;  /* decoration only: too light for text */
+
+  --color-focus: #FFCC33;
+
+  --color-surface:        #FFFFFF;
+  --color-surface-subtle: #FAFAFC;
+  --color-border-soft:    #DAD6E0;
+
+  --color-warn-bg:         #FCF7E3;
+  --color-warn-fg:         #705800;
+  --color-warn-border:     #E3C65F;
+  --color-ok-bg:           #F1F8F3;
+  --color-ok-fg:           #1F5430;
+  --color-ok-border:       #BFD9C7;
+  --color-critical-bg:     #FCE8E5;
+  --color-critical-fg:     #B73B2C;
+  --color-critical-border: #F0BBB2;
+
+  /* === Font family ======================================================== */
+  --font-sans: "Noto Sans JP Variable", "Helvetica Neue", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* === Type scale (whole pixels only) ==================================== */
+  --text-fs-h1:      28px;
+  --text-fs-h2:      18px;
+  --text-fs-body:    14px;
+  --text-fs-body-sm: 13px;
+  --text-fs-label:   12px;
+  --text-fs-micro:   11px;
+  --text-fs-brand:   18px;  /* the wordmark in the header */
+
+  /* === Tracking =========================================================== */
+  --tracking-h1:    -0.015em;
+  --tracking-mono:   0.02em;
+  --tracking-brand:  0.03em;
+  --tracking-tag:    0.04em;
+
+  /* === Leading ============================================================ */
+  --leading-tight:   1.2;
+  --leading-snug:    1.4;
+  --leading-relaxed: 1.6;
+
+  /* === Spacing ============================================================ */
+  --spacing-page-gutter:      40px;
+  --spacing-content-max:    1280px;
+  --spacing-content-narrow:  880px;
+  --spacing-header-gutter:    24px;
+  --spacing-header:           52px;
+  --spacing-box:              36px;  /* a box that a value is typed into, and the button beside it */
+
+  /* === Grid templates ===================================================== */
+  --grid-template-columns-fact-row: 160px 1fr;  /* a name and its value in a list of facts */
+
+  /* === Radius ============================================================= */
+  --radius-card:   10px;
+  --radius-button:  6px;
+  --radius-tag:     4px;
+  --radius-pill: 9999px;
+
+  /* === Shadow ============================================================= */
+  --shadow-card:      0 1px 2px rgba(26, 23, 38, 0.04);
+  --shadow-modal:     0 20px 50px -10px rgba(20, 15, 30, 0.35);
+  --shadow-box-focus: 0 0 0 2px var(--color-brand-tint);
+  --shadow-focus:     0 0 0 4px var(--color-focus);
+}
+
+/* The focus rules are in @layer base so that a utility class can override them. */
+@layer base {
+  *:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  /* A button or a link gets a double ring: the inner one has the contrast
+     that WCAG 2.2 (1.4.11) asks for, and the outer one is the yellow of BSI. */
+  *:focus-visible {
+    outline: 2px solid var(--color-brand-deep);
+    outline-offset: 1px;
+    border-radius: 3px;
+    box-shadow: var(--shadow-focus);
+  }
+
+  /* A box that is typed into keeps its own corners and changes its edge. */
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: none;
+    border-color: var(--color-brand);
+    border-radius: var(--radius-button);
+    box-shadow: var(--shadow-box-focus);
+  }
+
+  /* A radio button keeps the double ring: it has no edge to change. */
+  input[type="radio"]:focus-visible,
+  input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--color-brand-deep);
+    outline-offset: 1px;
+    border-radius: 3px;
+    box-shadow: var(--shadow-focus);
+  }
+}
+
+/* No motion for a reader who asked for none (WCAG 2.3.3). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-ink-soft);
+  opacity: 1;
+}
+
+html,
+body {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-surface-subtle);
+}

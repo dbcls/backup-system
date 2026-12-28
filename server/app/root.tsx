@@ -1,7 +1,11 @@
-import { isRouteErrorResponse, Link, Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router"
+import { isRouteErrorResponse, Links, Meta, Outlet, Scripts, ScrollRestoration, useRouteLoaderData } from "react-router"
 
 import { readActor, withinOneRequest } from "~/auth/actor.server"
 import { crossSiteRefusal, heldToSameOrigin, refusedAsCrossSite } from "~/auth/csrf"
+import { loadConfig } from "~/config.server"
+import { contentSecurityPolicy } from "~/csp"
+import { ShellLayout } from "~/shell"
+import { Card, Lead, Page, PageHeading, TextLink } from "~/ui"
 
 import type { Route } from "./+types/root"
 import stylesheet from "./app.css?url"
@@ -13,19 +17,29 @@ export const links: Route.LinksFunction = () => [
 export const middleware: Route.MiddlewareFunction[] = [
   async ({ request }, next) => {
     if (heldToSameOrigin(new URL(request.url).pathname) && refusedAsCrossSite(request)) return crossSiteRefusal()
-    return keptPrivate(await withinOneRequest(() => next()))
+    return guarded(await withinOneRequest(() => next()))
   },
 ]
 
 /**
- * Every page of the Zuke server is for signed-in people, so a response is kept
- * out of every cache unless the route said otherwise.
+ * The headers that every response of the Zuke server has, unless the route
+ * set them itself.
+ *
+ * **Kept out of every cache**: every page is for signed-in people, and some
+ * show a token.
+ *
+ * **A Content-Security-Policy on every response.** A screen has the policy
+ * with its own nonce already (`entry.server.tsx`). Everything else (JSON, a
+ * redirect, a file) gets the policy with no nonce: it has no inline script.
  */
-function keptPrivate(response: Response): Response {
-  if (response.headers.has("Cache-Control")) return response
+function guarded(response: Response): Response {
+  if (response.headers.has("Cache-Control") && response.headers.has("Content-Security-Policy")) return response
   // A copy, since some responses have headers that cannot be changed.
   const kept = new Response(response.body, response)
-  kept.headers.set("Cache-Control", "private, no-store")
+  if (!kept.headers.has("Cache-Control")) kept.headers.set("Cache-Control", "private, no-store")
+  if (!kept.headers.has("Content-Security-Policy")) {
+    kept.headers.set("Content-Security-Policy", contentSecurityPolicy(null, loadConfig(process.env).auth.issuerUrl))
+  }
   return kept
 }
 
@@ -58,45 +72,33 @@ export function Layout({ children }: { children: React.ReactNode }) {
   )
 }
 
-/**
- * Signing in and out leave the application for Keycloak, so both are requests
- * of the whole document rather than client navigations.
- */
 export default function App({ loaderData }: Route.ComponentProps) {
-  const { actor } = loaderData
-
   return (
-    <>
-      <header className="flex items-center justify-between gap-4 border-b p-4">
-        <Link className="font-bold" to="/">Zuke</Link>
-        <div className="flex items-center gap-4">
-          {actor === null
-            ? <a className="underline" href="/auth/login">ログイン</a>
-            : (
-                <>
-                  <span>{actor.accountName === "" ? actor.name : `${actor.name} (${actor.accountName})`}</span>
-                  {actor.isAdmin && <Link className="underline" to="/admins">管理者</Link>}
-                  {actor.isAdmin && <Link className="underline" to="/events">操作の記録</Link>}
-                  <form method="post" action="/auth/logout">
-                    <button className="rounded border px-2 py-1">ログアウト</button>
-                  </form>
-                </>
-              )}
-        </div>
-      </header>
+    <ShellLayout account={loaderData.actor}>
       <Outlet />
-    </>
+    </ShellLayout>
   )
 }
 
-/** The message of an error is not shown: it can name what is inside the server. */
+/**
+ * The message of an error is not shown: it can name what is inside the server.
+ * The header shows who is signed in when the root loader could tell.
+ */
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   const notFound = isRouteErrorResponse(error) && error.status === 404
+  const root = useRouteLoaderData<typeof loader>("root")
 
   return (
-    <main>
-      <h1>{notFound ? "ページが見つかりません" : "エラーが発生しました"}</h1>
-      <p>{notFound ? "URL を確認してください。" : "時間をおいて、もう一度お試しください。"}</p>
-    </main>
+    <ShellLayout account={root?.actor}>
+      <Page width="narrow">
+        <Card>
+          <PageHeading>{notFound ? "ページが見つかりません" : "エラーが発生しました"}</PageHeading>
+          <div className="mt-3 flex flex-col gap-3">
+            <Lead>{notFound ? "URL を確認してください。" : "時間をおいて、もう一度お試しください。"}</Lead>
+            <p className="text-fs-body-sm"><TextLink to="/">サービスの一覧へ</TextLink></p>
+          </div>
+        </Card>
+      </Page>
+    </ShellLayout>
   )
 }

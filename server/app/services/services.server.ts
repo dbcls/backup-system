@@ -20,7 +20,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 import { newServiceToken } from "~/api/token.server"
 import type { Actor } from "~/auth/actor.server"
 import type { Db, Executor } from "~/db/client.server"
-import { run, scan, scanDirectory, service, serviceOwner } from "~/db/schema"
+import { scan, scanDirectory, service, serviceOwner } from "~/db/schema"
 import { actorOf, type EventActor, recordEvent } from "~/events.server"
 
 import { cleanAccountName } from "./names"
@@ -135,6 +135,15 @@ export async function createService(
     })
     return created.id
   })
+}
+
+/**
+ * Gives the service another name. The id stays, and so does everything that
+ * is told by the id: the configuration files on the hosts and the place of
+ * the service at every destination.
+ */
+export async function renameService(db: Executor, serviceId: string, label: string): Promise<void> {
+  await db.update(service).set({ label }).where(eq(service.id, serviceId))
 }
 
 /** The token of a service, for an owner to put on a host. */
@@ -309,40 +318,4 @@ export async function directoriesUnder(db: Executor, scanId: string, parent: str
   if (directories.length < limit) return { directories, total: directories.length }
   const [counted] = await db.select({ total: sql<number>`count(*)::int` }).from(scanDirectory).where(under)
   return { directories, total: counted?.total ?? directories.length }
-}
-
-export interface RunSummary {
-  id: string
-  host: string
-  policy: string
-  status: typeof run.$inferSelect.status
-  startedAt: Date
-  finishedAt: Date | null
-  destination: string | null
-  reason: string | null
-  sentBytes: number | null
-  currentBytes: number | null
-  historyBytes: number | null
-}
-
-/** The newest runs of a service, by the time they started. */
-export async function recentRuns(db: Executor, serviceId: string, limit: number): Promise<RunSummary[]> {
-  return db
-    .select({
-      id: run.id,
-      host: run.host,
-      policy: run.policy,
-      status: run.status,
-      startedAt: run.startedAt,
-      finishedAt: run.finishedAt,
-      destination: run.destination,
-      reason: run.reason,
-      sentBytes: run.sentBytes,
-      currentBytes: run.currentBytes,
-      historyBytes: run.historyBytes,
-    })
-    .from(run)
-    .where(eq(run.serviceId, serviceId))
-    .orderBy(desc(run.startedAt), desc(run.id))
-    .limit(limit)
 }

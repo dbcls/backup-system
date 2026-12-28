@@ -1,0 +1,306 @@
+import type { ReactNode } from "react"
+
+import { formatSize } from "~/format"
+import { RUN_STATUS, RunStatusTag, SERVICE_STATUS, ServiceStatusTag } from "~/services/status-view"
+import {
+  Breadcrumb,
+  Button,
+  ButtonLink,
+  Callout,
+  Card,
+  Choice,
+  ChoiceGroup,
+  cn,
+  CodeBlock,
+  ConfirmButton,
+  Dash,
+  DownloadButton,
+  EmptyNotice,
+  ExternalLink,
+  Fact,
+  Facts,
+  Instant,
+  Lead,
+  Mono,
+  Page,
+  PageHeading,
+  Pager,
+  SectionHeading,
+  Soft,
+  Table,
+  Tabs,
+  Tag,
+  Td,
+  TextField,
+  TextLink,
+  Th,
+  Tr,
+} from "~/ui"
+
+/**
+ * The catalog of the look of the Zuke server: the tokens, and every part in
+ * every state. The values on this screen are samples. The route exists in
+ * development only (`routes.ts`).
+ */
+export function meta() {
+  return [{ title: "見た目の見本 - Zuke" }, { name: "robots", content: "noindex" }]
+}
+
+const COLORS: { group: string, tokens: { name: string, swatch: string, use: string }[] }[] = [
+  {
+    group: "brand",
+    tokens: [
+      { name: "brand", swatch: "bg-brand", use: "主のボタン、リンク、見出しの左の線" },
+      { name: "brand-deep", swatch: "bg-brand-deep", use: "brand の hover、強い文字" },
+      { name: "brand-light", swatch: "bg-brand-light", use: "選んだ選択肢の枠" },
+      { name: "brand-tint", swatch: "bg-brand-tint", use: "入力欄の focus の外側" },
+      { name: "brand-soft", swatch: "bg-brand-soft", use: "白いボタンの hover、表の行の間の線" },
+    ],
+  },
+  {
+    group: "ink",
+    tokens: [
+      { name: "ink", swatch: "bg-ink", use: "見出し、本文" },
+      { name: "ink-mid", swatch: "bg-ink-mid", use: "補足の文" },
+      { name: "ink-soft", swatch: "bg-ink-soft", use: "列の見出し、時刻、hint" },
+      { name: "ink-softer", swatch: "bg-ink-softer", use: "飾りだけ (文字には使わない)" },
+    ],
+  },
+  {
+    group: "surface",
+    tokens: [
+      { name: "surface", swatch: "bg-surface", use: "Card、header、footer" },
+      { name: "surface-subtle", swatch: "bg-surface-subtle", use: "ページの地" },
+      { name: "border-soft", swatch: "bg-border-soft", use: "枠、区切りの線" },
+      { name: "focus", swatch: "bg-focus", use: "focus の外側の輪" },
+    ],
+  },
+  {
+    group: "status",
+    tokens: [
+      { name: "critical-bg / fg / border", swatch: "bg-critical-fg", use: "失敗、断られた操作" },
+      { name: "warn-bg / fg / border", swatch: "bg-warn-fg", use: "注意" },
+      { name: "ok-bg / fg / border", swatch: "bg-ok-fg", use: "成功、できた操作" },
+    ],
+  },
+]
+
+const TYPE: { name: string, sample: string, className: string }[] = [
+  { name: "fs-h1 28px bold", sample: "サービスの一覧", className: "text-fs-h1 leading-tight font-bold tracking-h1" },
+  { name: "fs-h2 18px bold", sample: "実行の履歴", className: "text-fs-h2 leading-tight font-bold" },
+  { name: "fs-body 14px", sample: "担当者は、どの directory を、どの間隔で写すかを調整します。", className: "text-fs-body" },
+  { name: "fs-body-sm 13px", sample: "表の中の文字、Card の中の説明の文。", className: "text-fs-body-sm" },
+  { name: "fs-label 12px", sample: "列の見出し、時刻、hint", className: "text-fs-label text-ink-soft" },
+  { name: "fs-micro 11px", sample: "小さい Tag", className: "text-fs-micro" },
+  { name: "mono (IBM Plex Mono)", sample: "/data/humandbs/backup  a014.ddbj.nig.ac.jp  2026/12/24 04:31", className: "font-mono text-fs-body-sm tracking-mono" },
+]
+
+const SERVICE_STATUSES = Object.keys(SERVICE_STATUS) as (keyof typeof SERVICE_STATUS)[]
+const RUN_STATUSES = (Object.keys(RUN_STATUS) as (keyof typeof RUN_STATUS)[]).filter((status) => status !== "stopped")
+
+const SAMPLE_CONFIG = `{
+  "service": {
+    "id": "0b6f1c0e-6d0b-4f6e-9a55-3e1f6a2d9c11",
+    "label": "humandbs-production"
+  },
+  "server": {
+    "url": "https://zuke.example.jp",
+    "token": "m3Zp0b1q8x7s2Kc5N4d9T6vYw1r0uJhGfEaLzXiOoPQ"
+  }
+}
+`
+
+/** A part of the catalog: a heading over samples. */
+function Part({ title, lead, children }: { title: string, lead?: string, children: ReactNode }) {
+  return (
+    <Card>
+      <SectionHeading>{title}</SectionHeading>
+      {lead !== undefined && <div className="mt-2"><Lead>{lead}</Lead></div>}
+      <div className="mt-4 flex flex-col gap-5">{children}</div>
+    </Card>
+  )
+}
+
+/** A sample with its name over it. */
+function Sample({ name, children }: { name: string, children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="text-fs-label font-semibold text-ink-soft">{name}</div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </div>
+  )
+}
+
+export default function Design() {
+  return (
+    <Page>
+      <Breadcrumb items={[{ label: "サービス", to: "/" }, { label: "見た目の見本" }]} />
+      <Card padding="none">
+        <div className="px-6 pt-6">
+          <PageHeading>見た目の見本</PageHeading>
+          <div className="mt-3">
+            <Lead>
+              db-portal と bsllmner-viewer の token と部品を、Zuke server の画面に合わせて並べた見本です。値はどれも見本で、この画面は開発のときだけ開けます。上の 1 行は現在の位置、下の 1 行は tab です。
+            </Lead>
+          </div>
+        </div>
+        <div className="mt-4 border-t border-border-soft px-3">
+          <Tabs label="見本の画面" items={[{ label: "見た目の見本", to: "/_design", end: true }, { label: "別の画面", to: "/_design/other" }]} />
+        </div>
+      </Card>
+
+      <Part title="色" lead="db-portal と bsllmner-viewer で同じ値です。画面は token の名前で色を指し、色の値を直接は書きません。">
+        <div className="grid grid-cols-4 gap-6">
+          {COLORS.map((group) => (
+            <div key={group.group} className="flex flex-col gap-2">
+              <div className="text-fs-label font-semibold text-ink-soft">{group.group}</div>
+              {group.tokens.map((token) => (
+                <div key={token.name} className="flex items-center gap-2.5">
+                  <span className={cn("size-8 shrink-0 rounded-button border border-border-soft", token.swatch)} />
+                  <span className="min-w-0">
+                    <span className="block font-mono text-fs-label tracking-mono">{token.name}</span>
+                    <span className="block text-fs-micro text-ink-soft">{token.use}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </Part>
+
+      <Part title="文字" lead="日本語は Noto Sans JP、等幅は IBM Plex Mono です。大きさは 6 段です。">
+        <div className="flex flex-col gap-3">
+          {TYPE.map((one) => (
+            <div key={one.name} className="grid grid-cols-fact-row items-baseline gap-2.5">
+              <span className="font-mono text-fs-label tracking-mono text-ink-soft">{one.name}</span>
+              <span className={one.className}>{one.sample}</span>
+            </div>
+          ))}
+        </div>
+      </Part>
+
+      <Part title="ボタン" lead="画面の主の操作は primary を 1 つだけ置きます。消す操作は danger、表の行ごとの操作は quiet です。">
+        <Sample name="kind (sm)">
+          <Button type="button" kind="primary">登録する</Button>
+          <Button type="button">名前を変える</Button>
+          <Button type="button" kind="danger">token を発行し直す</Button>
+          <Button type="button" kind="quiet">外す</Button>
+          <Button type="button" disabled>使えない</Button>
+        </Sample>
+        <Sample name="size: xs (表の行) / sm (Card の中) / md (form。入力欄と同じ高さ)">
+          <Button type="button" size="xs" kind="quiet">外す</Button>
+          <Button type="button" size="sm">招待リンクを作る</Button>
+          <Button type="button" size="md" kind="primary">登録する</Button>
+        </Sample>
+        <Sample name="icon 付き、リンクのボタン">
+          <ButtonLink to="/_design" kind="primary" icon="plus">サービスを登録する</ButtonLink>
+          <DownloadButton href="/_design" download="zuke.json">zuke.json をダウンロードする</DownloadButton>
+        </Sample>
+        <Sample name="確認してから行う操作 (押すと、画面の中に確認が出る)">
+          <ConfirmButton label="token を発行し直す" title="token を発行し直しますか" confirm="発行し直す" fields={{}}>
+            今の token を書いた実行の設定からは、結果を送れなくなります。この見本では、何も変わりません。
+          </ConfirmButton>
+          <ConfirmButton label="外す" kind="quiet" size="xs" title="watanabe を担当者から外しますか" confirm="外す" fields={{}}>
+            外された人は、このサービスを見られなくなります。この見本では、何も変わりません。
+          </ConfirmButton>
+        </Sample>
+      </Part>
+
+      <Part title="状態" lead="状態は、色だけで伝えません。形と名前を必ず付けます。">
+        <Sample name="サービスの状態 (重い順)">
+          {SERVICE_STATUSES.map((status) => <ServiceStatusTag key={status} status={status} />)}
+        </Sample>
+        <Sample name="実行の結果">
+          {RUN_STATUSES.map((status) => <RunStatusTag key={status} status={status} />)}
+          <RunStatusTag status="running" stopped />
+        </Sample>
+        <Sample name="Tag (状態でない小さいラベル)">
+          <Tag>まだログインしていません</Tag>
+          <Tag>自分</Tag>
+          <Tag>実行の設定に無い</Tag>
+        </Sample>
+      </Part>
+
+      <Part title="知らせ" lead="操作の結果は、画面の上に 1 つ表示します。入力の誤りは、入力欄の下に表示します。">
+        <Callout tone="ok" role="status">token を発行し直しました。ホストの実行の設定を置き換えてください。</Callout>
+        <Callout tone="critical" role="alert">ログインしたことのある担当者が他にいないので、外せません。</Callout>
+        <Callout tone="warn">読めなかった directory とファイルが 12 個あり、大きさは実際より小さいことがあります。</Callout>
+        <Callout>
+          実行の結果は、まだ届いていません。
+          <TextLink to="/_design">ホストへの導入</TextLink>
+          の手順で、ホストに zuke を導入します。
+        </Callout>
+      </Part>
+
+      <Part title="入力">
+        <div className="grid grid-cols-2 items-start gap-8">
+          <div className="flex flex-col gap-5">
+            <TextField label="名前" name="sample-label" hint="100 文字までの 1 行で入力します。" defaultValue="humandbs-production" />
+            <TextField label="名前 (断られたとき)" name="sample-error" defaultValue="" error="名前は、1 文字から 100 文字までで、改行を含めずに入力してください。" />
+            <div className="flex items-start gap-2">
+              <TextField label="足す人の DDBJ account の名前" name="sample-account" mono width="short" placeholder="ddbj-account" />
+              <div className="pt-[1.6rem]"><Button type="button" size="md">担当者に足す</Button></div>
+            </div>
+          </div>
+          <ChoiceGroup legend="backup">
+            <Choice name="sample-backup" value="yes" label="backup する" sub="ホストの directory を、保存先に写します。" defaultChecked />
+            <Choice name="sample-backup" value="no" label="backup しない" sub="データを入力から作り直せるサービスです。" />
+          </ChoiceGroup>
+        </div>
+      </Part>
+
+      <Part title="ホストに写すもの" lead="実行の設定、コマンド、招待リンクのように、そのまま写して使う文字は、暗い block に置いて、コピーのボタンを付けます。">
+        <CodeBlock label="実行の設定の見本">{SAMPLE_CONFIG}</CodeBlock>
+        <CodeBlock label="scan のコマンドの見本">{"zuke scan --config <zuke.json の path> <directory>"}</CodeBlock>
+      </Part>
+
+      <Part title="名前と値" lead="1 つのものの項目は、名前と値の組を縦に並べます。値が無いところは、線を 1 本置きます。">
+        <Facts>
+          <Fact name="id"><Mono>0b6f1c0e-6d0b-4f6e-9a55-3e1f6a2d9c11</Mono></Fact>
+          <Fact name="始めた時刻"><Instant iso="2026-12-22T19:00:00Z" /></Fact>
+          <Fact name="終わった時刻"><Dash /></Fact>
+          <Fact name="保存先に送った">
+            {formatSize(2_684_354_560)}
+            <Soft> (154 個)</Soft>
+          </Fact>
+          <Fact name="関連リンク"><ExternalLink href="https://github.com/dbcls/humandbs">humandbs の docs</ExternalLink></Fact>
+        </Facts>
+      </Part>
+
+      <Part title="表" lead="数は右に寄せて、桁を揃えます。時刻と、id・ホスト・ポリシーの名前は等幅です。行が多い表は、ページ送りを付けます。">
+        <div className="flex justify-end"><Pager page={2} perPage={50} total={120} /></div>
+        <Table caption="表の見本">
+          <thead>
+            <tr>
+              <Th>始めた時刻</Th>
+              <Th>ホスト</Th>
+              <Th>結果</Th>
+              <Th align="right">写した量</Th>
+              <Th />
+            </tr>
+          </thead>
+          <tbody>
+            <Tr>
+              <Td nowrap><Instant iso="2026-12-22T19:00:00Z" /></Td>
+              <Td nowrap><Mono>a014</Mono></Td>
+              <Td><RunStatusTag status="success" /></Td>
+              <Td align="right">{formatSize(24_159_191_040)}</Td>
+              <Td align="right"><Button type="button" size="xs" kind="quiet">外す</Button></Td>
+            </Tr>
+            <Tr>
+              <Td nowrap><Instant iso="2026-12-21T19:00:00Z" /></Td>
+              <Td nowrap><Mono>a014</Mono></Td>
+              <Td>
+                <RunStatusTag status="failure" />
+                <span className="mt-1 block text-fs-label break-all text-ink-soft">put current/db/dump.sql.gz: connection reset by peer</span>
+              </Td>
+              <Td align="right"><Dash /></Td>
+              <Td align="right"><Button type="button" size="xs" kind="quiet">外す</Button></Td>
+            </Tr>
+          </tbody>
+        </Table>
+        <EmptyNotice>実行の結果は、まだ届いていません。</EmptyNotice>
+      </Part>
+    </Page>
+  )
+}

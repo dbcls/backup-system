@@ -70,7 +70,7 @@ scan の結果は、JSON Lines を gzip で圧縮したものである。`zuke s
 
 Zuke server は、body が gzip として最後まで読めない結果と、1 行が 32 KiB を超える結果と、UTF-8 として読めない結果に、400 を返す。
 
-Zuke server は、受け取ると、ポリシーを調整する画面の URL を返す。`zuke scan` は、URL を表示する。`zuke scan` が送り直した同じ結果を受け取っても、Zuke server の状態は変わらない。
+Zuke server は、受け取ると、ポリシーの調整の画面の URL を返す。`zuke scan` は、URL を表示する。`zuke scan` が送り直した同じ結果を受け取っても、Zuke server の状態は変わらない。
 
 ```json
 {"url":"https://<zuke server>/<path of the page>"}

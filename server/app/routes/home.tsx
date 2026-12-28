@@ -1,30 +1,40 @@
-import { Link } from "react-router"
-
 import { readActor } from "~/auth/actor.server"
 import { getDb } from "~/db/client.server"
-import { formatInstant } from "~/format"
+import { formatSize } from "~/format"
 import { listServices } from "~/services/services.server"
+import { summariesOf } from "~/services/state.server"
+import { statusRank } from "~/services/status"
+import { ServiceStatusTag } from "~/services/status-view"
+import { buttonClass, ButtonLink, Card, Dash, EmptyNotice, Icon, Instant, Lead, Page, PageHeading, Table, Td, TextLink, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/home"
 
 /**
  * The front page: what the Zuke server is for somebody who is not signed in,
- * and the services that the person may see for somebody who is.
+ * and the services that the person may see for somebody who is. The services
+ * with a problem come first, and services of one state are in the order of
+ * their names.
  */
 export async function loader({ request }: Route.LoaderArgs) {
   const actor = await readActor(request)
   if (actor === null) return { services: null }
-  const services = await listServices(getDb(), actor)
-  return {
-    services: services.map((one) => ({
+  const db = getDb()
+  const services = await listServices(db, actor)
+  const summaries = await summariesOf(db, services)
+  const listed = services.map((one) => {
+    const summary = summaries.get(one.id)
+    return {
       id: one.id,
       label: one.label,
-      backup: one.backup,
-      ended: one.endedAt !== null,
-      createdAt: one.createdAt.toISOString(),
+      status: summary?.status ?? "not-installed",
+      restorableAt: summary?.restorableAt?.toISOString() ?? null,
+      destinations: summary?.destinations ?? [],
+      totalBytes: summary?.totalBytes ?? null,
       owners: one.owners.map((owner) => owner.accountName),
-    })),
-  }
+    }
+  })
+  listed.sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.label.localeCompare(b.label, "ja") || (a.id < b.id ? -1 : 1))
+  return { services: listed }
 }
 
 export default function Home({ loaderData }: Route.ComponentProps) {
@@ -32,44 +42,64 @@ export default function Home({ loaderData }: Route.ComponentProps) {
 
   if (services === null) {
     return (
-      <main className="mx-auto max-w-3xl p-6">
-        <h1 className="mb-4 text-2xl font-bold">Zuke</h1>
-        <p className="mb-4">サービスのデータを、外部の保存先に写して管理します。</p>
-        <a className="underline" href="/auth/login">DDBJ account でログインする</a>
-      </main>
+      <Page width="narrow">
+        <Card>
+          <PageHeading>Zuke</PageHeading>
+          <div className="mt-3 flex flex-col items-start gap-5">
+            <Lead>BSI のサービスのデータを、外部の保存先に、過去の時点の内容を残して写します。担当者は、写す directory、写す間隔、残す数、保存先を調整します。</Lead>
+            <a href="/auth/login" className={buttonClass("primary", "md")}>
+              <Icon name="user" />
+              DDBJ account でログインする
+            </a>
+          </div>
+        </Card>
+      </Page>
     )
   }
 
   return (
-    <main className="mx-auto max-w-5xl p-6">
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-bold">サービス</h1>
-        <Link className="rounded border px-3 py-1" to="/services/new">サービスを登録する</Link>
-      </div>
-      {services.length === 0
-        ? <p>表示できるサービスがありません。</p>
-        : (
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b">
-                  <th className="p-2">名前</th>
-                  <th className="p-2">担当者</th>
-                  <th className="p-2">登録した日時</th>
-                  <th className="p-2">備考</th>
-                </tr>
-              </thead>
-              <tbody>
-                {services.map((one) => (
-                  <tr key={one.id} className="border-b">
-                    <td className="p-2"><Link className="underline" to={`/services/${one.id}`}>{one.label}</Link></td>
-                    <td className="p-2">{one.owners.join("、")}</td>
-                    <td className="p-2">{formatInstant(one.createdAt)}</td>
-                    <td className="p-2">{one.ended ? "終了" : one.backup ? "" : "backup しない"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-    </main>
+    <Page>
+      <Card>
+        <div className="flex items-start justify-between gap-6">
+          <PageHeading>サービス</PageHeading>
+          <ButtonLink to="/services/new" kind="primary" icon="plus">サービスを登録する</ButtonLink>
+        </div>
+        {services.length === 0
+          ? (
+              <div className="mt-3 flex flex-col gap-1">
+                <EmptyNotice>表示できるサービスがありません。</EmptyNotice>
+                <Lead>サービスを登録すると、ホストに導入する手順を表示します。ホストで scan した directory ごとに、写す間隔と保存先を選びます。</Lead>
+              </div>
+            )
+          : (
+              <div className="mt-5">
+                <Table caption="サービスの一覧">
+                  <thead>
+                    <tr>
+                      <Th>名前</Th>
+                      <Th>状態</Th>
+                      <Th>最後に成功した時刻</Th>
+                      <Th>保存先</Th>
+                      <Th align="right">合計の大きさ</Th>
+                      <Th>担当者</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {services.map((one) => (
+                      <Tr key={one.id}>
+                        <Td><TextLink to={`/services/${one.id}`}>{one.label}</TextLink></Td>
+                        <Td nowrap><ServiceStatusTag status={one.status} /></Td>
+                        <Td nowrap><Instant iso={one.restorableAt} /></Td>
+                        <Td>{one.destinations.length === 0 ? <Dash /> : one.destinations.join("、")}</Td>
+                        <Td align="right">{one.totalBytes === null ? <Dash /> : formatSize(one.totalBytes)}</Td>
+                        <Td>{one.owners.join("、")}</Td>
+                      </Tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </div>
+            )}
+      </Card>
+    </Page>
   )
 }

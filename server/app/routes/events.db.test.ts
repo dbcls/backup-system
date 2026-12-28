@@ -26,7 +26,7 @@ async function signedIn(person: typeof ADMIN): Promise<string> {
 function args(cookie: string | null) {
   const headers = new Headers()
   if (cookie !== null) headers.set("cookie", cookie)
-  return { request: new Request("https://zuke.example.jp/events", { headers }), params: {}, context: {} } as never
+  return { request: new Request("https://zuke.example.jp/admins/events", { headers }), params: {}, context: {} } as never
 }
 
 async function thrown(work: () => Promise<unknown>): Promise<Response> {
@@ -36,8 +36,8 @@ async function thrown(work: () => Promise<unknown>): Promise<Response> {
 }
 
 function render(loaderData: Awaited<ReturnType<typeof loader>>): string {
-  const Stub = createRoutesStub([{ path: "/events", Component: () => createElement(Events, { loaderData } as never) }])
-  return renderToStaticMarkup(createElement(Stub, { initialEntries: ["/events"] }))
+  const Stub = createRoutesStub([{ path: "/admins/events", Component: () => createElement(Events, { loaderData } as never) }])
+  return renderToStaticMarkup(createElement(Stub, { initialEntries: ["/admins/events"] }))
 }
 
 beforeEach(async () => {
@@ -50,7 +50,7 @@ describe("the page of the record of the operations", () => {
     const answer = await thrown(() => loader(args(null)))
 
     expect(answer.status).toBe(302)
-    expect(answer.headers.get("Location")).toBe("/auth/login?redirect=%2Fevents")
+    expect(answer.headers.get("Location")).toBe("/auth/login?redirect=%2Fadmins%2Fevents")
   })
 
   it("is refused to an owner of a service, who is not an administrator", async () => {
@@ -69,16 +69,18 @@ describe("the page of the record of the operations", () => {
 
     const data = await loader(args(await signedIn(ADMIN)))
 
-    expect(data.events.map((one) => [one.actor, one.action, one.subject, one.about])).toStrictEqual([
-      ["Admin (admin)", "revoke-admin", "Bob (sub-bob)", ""],
-      ["Admin (admin)", "grant-admin", "Bob (sub-bob)", ""],
-      ["Alice (alice)", "reissue-token", `of alice (${id})`, ""],
-      ["Alice (alice)", "add-owner", `of alice (${id})`, "bob"],
-      ["Alice (alice)", "register-service", `of alice (${id})`, ""],
-      ["command line", "grant-admin", "Admin (sub-admin)", ""],
+    expect(data.events.map((one) => [one.actor, one.action, one.subject, one.subjectId, one.about])).toStrictEqual([
+      ["Admin (admin)", "revoke-admin", "Bob", "sub-bob", ""],
+      ["Admin (admin)", "grant-admin", "Bob", "sub-bob", ""],
+      ["Alice (alice)", "reissue-token", "of alice", id, ""],
+      ["Alice (alice)", "add-owner", "of alice", id, "bob"],
+      ["Alice (alice)", "register-service", "of alice", id, ""],
+      ["command line", "grant-admin", "Admin", "sub-admin", ""],
     ])
     const html = render(data)
     for (const label of ["管理者を削除", "管理者を追加", "token を発行し直す", "担当者を足す", "サービスを登録"]) expect(html).toContain(label)
+    // The id, which does not change, is beside the name that the subject had.
+    expect(html).toContain(id)
     expect(html).not.toContain(await tokenOf(db, id))
   })
 
