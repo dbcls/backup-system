@@ -18,8 +18,13 @@ export default [
     route("settings", "routes/service-settings.tsx"),
   ]),
   route("services/:id/zuke.json", "routes/service-config.ts"),
+  route("destinations", "routes/destinations.tsx"),
+  route("destinations/new", "routes/destination-new.tsx"),
+  route("destinations/:name", "routes/destination.tsx"),
+  route("destinations/:name/edit", "routes/destination-edit.tsx"),
   route("admins", "routes/admins-frame.tsx", [
     index("routes/admins.tsx"),
+    route("notifications", "routes/notifications.tsx"),
     route("events", "routes/events.tsx"),
   ]),
   route("admins/invite", "routes/admins-invite.tsx"),

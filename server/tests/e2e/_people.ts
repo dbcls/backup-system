@@ -5,7 +5,9 @@
  * A test does not sign in at Keycloak: it writes the row of a session itself
  * and gives the browser the cookie. Signing in is what the `live` tests of
  * vitest cover. Everybody here has a `sub` that starts with `e2e-`, and
- * `removeEverythingOfTheTests` takes away what they made.
+ * `removeEverythingOfTheTests` takes away what they made. A destination of the
+ * tests has a name that starts with `e2e-`, and a notification target of the
+ * tests has a label that starts with `e2e`.
  */
 
 import type { BrowserContext } from "@playwright/test"
@@ -16,7 +18,7 @@ import { cookieName } from "~/auth/cookie"
 import { createSession } from "~/auth/session.server"
 import { cookiesAreSecure, loadConfig } from "~/config.server"
 import { closePool, getDb, getOwnerDb } from "~/db/client.server"
-import { adminInvitation, adminUser, event, service, serviceOwner, session } from "~/db/schema"
+import { adminInvitation, adminUser, destination, event, notificationTarget, service, serviceOwner, session } from "~/db/schema"
 import { COMMAND_LINE_ACTOR } from "~/events.server"
 
 export interface Person {
@@ -40,12 +42,14 @@ export async function makeAdmin(person: Person): Promise<void> {
   await grantAdmin(getDb(), COMMAND_LINE_ACTOR, person)
 }
 
-/** Takes away the sessions, the administrators, the invitations, the services and the records of the people of the tests. */
+/** Takes away the sessions, the administrators, the invitations, the services, the destinations, the notification targets and the records of the tests. */
 export async function removeEverythingOfTheTests(): Promise<void> {
   const db = getDb()
   const mine = "e2e-%"
   const services = db.select({ id: serviceOwner.serviceId }).from(serviceOwner).where(like(serviceOwner.keycloakSub, mine))
   await db.delete(service).where(inArray(service.id, services))
+  await db.delete(destination).where(like(destination.name, mine))
+  await db.delete(notificationTarget).where(like(notificationTarget.label, "e2e%"))
   await db.delete(adminInvitation).where(or(like(adminInvitation.createdBySub, mine), like(adminInvitation.usedBySub, mine)))
   await db.delete(adminUser).where(like(adminUser.keycloakSub, mine))
   await db.delete(session).where(like(session.keycloakSub, mine))

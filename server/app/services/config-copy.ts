@@ -29,7 +29,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function ordered(value: unknown, order: Order, inner: Record<string, (value: unknown) => unknown> = {}): unknown {
   if (!isRecord(value)) return value
   const keys = [...order.filter((key) => Object.hasOwn(value, key)), ...Object.keys(value).filter((key) => !order.includes(key))]
-  return Object.fromEntries(keys.map((key) => [key, inner[key]?.(value[key]) ?? value[key]]))
+  // A copy is whatever a host sent, and can have a field named as something that every object inherits.
+  const put = (key: string): unknown => Object.hasOwn(inner, key) ? inner[key]?.(value[key]) : value[key]
+  return Object.fromEntries(keys.map((key) => [key, put(key)]))
 }
 
 function each(value: unknown, one: (value: unknown) => unknown): unknown {

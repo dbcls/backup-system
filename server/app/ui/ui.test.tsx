@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { createRoutesStub } from "react-router"
 import { describe, expect, it } from "vitest"
 
-import { Breadcrumb, Button, Callout, CodeBlock, ConfirmButton, ExternalLink, Instant, pageOf, Pager, pageRange, StatusTag, Table, Tabs, Td, TextField, Th, Tr } from "./index"
+import { Breadcrumb, Button, Callout, Choice, CodeBlock, ConfirmButton, ExternalLink, Instant, Meter, pageOf, Pager, pageRange, StatusTag, Table, Tabs, Td, TextArea, TextField, Th, Tr } from "./index"
 
 /** The markup of the parts: what a reader who does not see the screen is told. */
 function render(node: ReactNode, at = "/"): string {
@@ -187,5 +187,78 @@ describe("the parts that hold values", () => {
 
     expect(html).toMatch(/<pre[^>]*data-testid="first-config"[^>]*>\{\n {2}&quot;a&quot;: 1\n\}\n<\/pre>/)
     expect(html).toContain("aria-label=\"実行の設定\"")
+  })
+})
+
+describe("Meter", () => {
+  const rect = (value: number, max: number) => /<rect[^>]*>/.exec(render(<Meter value={value} max={max} label="bar" />))?.[0] ?? ""
+  const widthOf = (value: number, max: number) => Number(/ width="([^"]*)"/.exec(rect(value, max))?.[1])
+
+  it.each([
+    [0, 100, 0],
+    [25, 100, 25],
+    [100, 100, 100],
+    [101, 100, 100],
+    [-5, 100, 0],
+    [0, 0, 0],
+    [5, 0, 0],
+    [1, 4, 25],
+  ])("draws %d of %d as %d percent", (value, max, width) => {
+    expect(widthOf(value, max)).toBe(width)
+  })
+
+  it("has the color of a problem only when it is over the maximum", () => {
+    expect(rect(101, 100)).toContain("fill-critical-fg")
+    expect(rect(100, 100)).not.toContain("fill-critical-fg")
+    expect(rect(100, 100)).toContain("fill-brand")
+  })
+
+  it("is an image with a name", () => {
+    const html = render(<Meter value={1} max={2} label="容量の 50% を使用" />)
+
+    expect(html).toMatch(/<svg[^>]*role="img"[^>]*aria-label="容量の 50% を使用"/)
+  })
+})
+
+describe("TextArea", () => {
+  it("names the box by its label", () => {
+    const html = render(<TextArea label="説明" name="description" />)
+    const id = /<label for="([^"]+)"/.exec(html)?.[1]
+
+    expect(id).toBeDefined()
+    expect(html).toMatch(new RegExp(`<textarea[^>]*id="${id ?? ""}"`))
+    expect(html).toMatch(/<textarea[^>]*name="description"/)
+    expect(html).not.toContain("aria-invalid")
+    expect(html).not.toContain("aria-describedby")
+  })
+
+  it("ties the hint to the box", () => {
+    const html = render(<TextArea label="説明" hint="4,000 文字まで" />)
+    const id = /aria-describedby="([^"]+)"/.exec(html)?.[1] ?? ""
+
+    expect(html).toMatch(new RegExp(`<p id="${id}"[^>]*>4,000 文字まで</p>`))
+    expect(html).not.toContain("aria-invalid")
+  })
+
+  it("marks the box as invalid and announces the error", () => {
+    const html = render(<TextArea label="説明" hint="4,000 文字まで" error="長すぎます" />)
+    const described = /aria-describedby="([^"]+)"/.exec(html)?.[1]?.split(" ") ?? []
+
+    expect(html).toContain("aria-invalid=\"true\"")
+    expect(described).toHaveLength(2)
+    for (const id of described) expect(html).toContain(`id="${id}"`)
+    expect(html).toMatch(/<p[^>]*role="alert"[^>]*>.*長すぎます<\/p>/)
+  })
+})
+
+describe("Choice", () => {
+  const ignore = () => undefined
+
+  it("is a checked radio only when it is the chosen one", () => {
+    const chosen = render(<Choice name="type" value="s3" label="s3" checked onChoose={ignore} />)
+    const other = render(<Choice name="type" value="local" label="local" checked={false} onChoose={ignore} />)
+
+    expect(chosen).toMatch(/<input[^>]*type="radio"[^>]*checked=""/)
+    expect(other).not.toContain("checked=\"\"")
   })
 })

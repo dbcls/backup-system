@@ -1,7 +1,7 @@
 import fc from "fast-check"
 import { describe, expect, it } from "vitest"
 
-import { cookiesAreSecure, loadConfig, redirectUriOf } from "./config.server"
+import { cookiesAreSecure, loadConfig, priceFetchEnabled, redirectUriOf } from "./config.server"
 
 const VALID = {
   ZUKE_DATABASE_URL: "postgres://user:secret-password@db:5432/zuke",
@@ -91,5 +91,18 @@ describe("the values that come from the public address", () => {
   it("sets Secure over https and not over http", () => {
     expect(cookiesAreSecure(loadConfig(VALID))).toBe(true)
     expect(cookiesAreSecure(loadConfig({ ...VALID, ZUKE_PUBLIC_URL: "http://localhost:5173" }))).toBe(false)
+  })
+})
+
+describe("priceFetchEnabled", () => {
+  it.each([
+    [{}, true],
+    [{ ZUKE_PRICE_FETCH: "on" }, true],
+    [{ ZUKE_PRICE_FETCH: "" }, true],
+    [{ ZUKE_PRICE_FETCH: "off" }, false],
+    [{ NODE_ENV: "production" }, true],
+    [{ ZUKE_PRICE_FETCH: "OFF" }, true],
+  ])("for %j is %s", (env, enabled) => {
+    expect(priceFetchEnabled(env)).toBe(enabled)
   })
 })

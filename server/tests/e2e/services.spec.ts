@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto"
 
-import { expect, type Page, test } from "@playwright/test"
+import { expect, test } from "@playwright/test"
+
+import { getDb } from "~/db/client.server"
+import { createDestination } from "~/destinations/destinations.server"
 
 import { ADMIN, closeDatabase, makeAdmin, OWNER_A, OWNER_B, removeEverythingOfTheTests, signIn } from "./_people"
+import { register, serviceIdOf, shownConfig, tab } from "./_screens"
 
 test.beforeEach(async () => {
   await removeEverythingOfTheTests()
@@ -22,28 +26,6 @@ test("somebody who is not signed in sees the front page and is sent to sign in f
   expect(response.status()).toBe(302)
   expect(response.headers().location).toBe("/auth/login?redirect=%2Fservices%2Fnew")
 })
-
-/** The id of the service whose screen is open. */
-function serviceIdOf(page: Page): string {
-  return /^\/services\/([0-9a-f-]{36})/.exec(new URL(page.url()).pathname)?.[1] ?? ""
-}
-
-/** The configuration file that the screen of the steps shows. */
-async function shownConfig(page: Page): Promise<{ service: { id: string, label: string }, server: { url: string, token: string } }> {
-  return JSON.parse(await page.getByTestId("first-config").innerText()) as { service: { id: string, label: string }, server: { url: string, token: string } }
-}
-
-/** A tab of the screens of a service. A screen can have another link to the same screen in its text. */
-function tab(page: Page, name: string) {
-  return page.getByRole("navigation", { name: /の画面$/ }).getByRole("link", { name, exact: true })
-}
-
-async function register(page: Page, label: string): Promise<void> {
-  await page.goto("/services/new")
-  await page.getByLabel("名前").fill(label)
-  await page.getByRole("button", { name: "登録する" }).click()
-  await page.waitForURL("**/setup")
-}
 
 test("an owner registers a service, gets its first configuration file, and adds another owner", async ({ browser, baseURL }) => {
   const address = baseURL ?? ""
@@ -327,7 +309,31 @@ test("every screen runs under its Content-Security-Policy with nothing refused",
 
   await register(page, "policy の下で動くサービス")
   const id = serviceIdOf(page)
-  for (const path of ["/", "/services/new", `/services/${id}`, `/services/${id}/runs`, `/services/${id}/plan`, `/services/${id}/setup`, `/services/${id}/settings`, "/admins", "/admins/events"]) {
+  await createDestination(getDb(), ADMIN, {
+    name: "e2e-policy",
+    label: "policy の下で表示する保存先",
+    place: { type: "local", path: "/mnt/e2e" },
+    capacityBytes: 1024 ** 4,
+    prices: { source: "manual", storageYenPerTibMonth: 0, restoreYenPerTib: 0 },
+    description: "",
+  })
+  const screens = [
+    "/",
+    "/services/new",
+    `/services/${id}`,
+    `/services/${id}/runs`,
+    `/services/${id}/plan`,
+    `/services/${id}/setup`,
+    `/services/${id}/settings`,
+    "/destinations",
+    "/destinations/new",
+    "/destinations/e2e-policy",
+    "/destinations/e2e-policy/edit",
+    "/admins",
+    "/admins/notifications",
+    "/admins/events",
+  ]
+  for (const path of screens) {
     const response = await page.goto(path)
     const policy = response?.headers()["content-security-policy"] ?? ""
     expect(policy, path).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/]{22}=='/)

@@ -1,4 +1,6 @@
 import { getDb } from "~/db/client.server"
+import { destinationLabels } from "~/destinations/destinations.server"
+import { DestinationName } from "~/destinations/views"
 import { formatDuration, formatNumber, formatSize, snapshotInstant } from "~/format"
 import { seenService } from "~/services/access.server"
 import { elapsedSeconds } from "~/services/run-views"
@@ -14,8 +16,10 @@ import type { Route } from "./+types/service-run"
  */
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { service } = await seenService(request, params.id)
-  const found = await findRun(getDb(), service.id, params.runId)
+  const db = getDb()
+  const found = await findRun(db, service.id, params.runId)
   if (found === null) throw new Response(null, { status: 404, statusText: "Not Found" })
+  const labels = found.destination === null ? new Map<string, string>() : await destinationLabels(db)
   const { serviceId: _serviceId, startedAt, finishedAt, receivedAt, resultReceivedAt, ...rest } = found
   return {
     serviceId: service.id,
@@ -26,6 +30,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       receivedAt: receivedAt.toISOString(),
       resultReceivedAt: resultReceivedAt?.toISOString() ?? null,
     },
+    destinationLabel: found.destination === null ? null : labels.get(found.destination) ?? null,
   }
 }
 
@@ -51,7 +56,7 @@ function SnapshotTime({ name }: { name: string | null }) {
 }
 
 export default function ServiceRun({ loaderData }: Route.ComponentProps) {
-  const { serviceId, run } = loaderData
+  const { serviceId, run, destinationLabel } = loaderData
   const elapsed = elapsedSeconds(run.startedAt, run.finishedAt)
   const counted = run.status === "success" || run.status === "partial"
 
@@ -77,7 +82,7 @@ export default function ServiceRun({ loaderData }: Route.ComponentProps) {
           <Facts>
             <Fact name="ホスト"><Mono>{run.host}</Mono></Fact>
             <Fact name="ポリシー"><Mono>{run.policy}</Mono></Fact>
-            <Fact name="保存先">{run.destination ?? <Dash />}</Fact>
+            <Fact name="保存先">{run.destination === null ? <Dash /> : <DestinationName name={run.destination} label={destinationLabel} />}</Fact>
             <Fact name="始めた時刻"><Instant iso={run.startedAt} /></Fact>
             <Fact name="終わった時刻"><Instant iso={run.finishedAt} /></Fact>
             <Fact name="かかった時間">{elapsed === null ? <Dash /> : formatDuration(elapsed)}</Fact>

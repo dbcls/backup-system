@@ -1,4 +1,5 @@
 import { getDb } from "~/db/client.server"
+import { destinationLabels } from "~/destinations/destinations.server"
 import { seenService } from "~/services/access.server"
 import { runLineView } from "~/services/run-lines.server"
 import { RunLinesTable } from "~/services/run-views"
@@ -15,11 +16,12 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const { service } = await seenService(request, params.id)
   const db = getDb()
   const page = pageOf(new URL(request.url))
-  const [runs, total] = await Promise.all([
+  const [runs, total, labels] = await Promise.all([
     runsOf(db, service.id, { offset: (page - 1) * PER_PAGE, limit: PER_PAGE }),
     countRuns(db, service.id),
+    destinationLabels(db),
   ])
-  return { serviceId: service.id, page, perPage: PER_PAGE, total, runs: runs.map(runLineView) }
+  return { serviceId: service.id, page, perPage: PER_PAGE, total, runs: runs.map((one) => runLineView(one, labels)) }
 }
 
 export default function ServiceRuns({ loaderData }: Route.ComponentProps) {

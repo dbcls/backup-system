@@ -1,14 +1,19 @@
 /**
- * Sample services for looking at the screens in development: one for every
- * state that a service shows, with runs that end in every way.
+ * Samples for looking at the screens in development: a service for every
+ * state that a service shows, with runs that end in every way, the
+ * destinations that they copy to, and a notification target.
  *
  * The runs and the scan result are stored through the same functions as a
- * request of `zuke`, with times counted back from now. Every sample has an
- * owner named `zuke-samples`, which is how `remove` finds them. The account
- * that is named on the command line is added as an owner too, so the samples
- * are in its list once it is signed in.
+ * request of `zuke`, with times counted back from now. Every sample service
+ * has an owner named `zuke-samples`, which is how `remove` finds them. The
+ * account that is named on the command line is added as an owner too, so the
+ * samples are in its list once it is signed in.
  *
- * For a development database only: `remove` deletes the rows of services.
+ * The sample destinations and the sample notification target are the ones
+ * with the names and the address that are listed here, and `remove` deletes
+ * whatever has them.
+ *
+ * For a development database only: `remove` deletes rows.
  */
 
 import { createHash, randomUUID } from "node:crypto"
@@ -19,7 +24,11 @@ import { parseRunReport } from "~/api/run-report"
 import { storeRun } from "~/api/runs.server"
 import { scanLimits, storeScan } from "~/api/scans.server"
 import { closePool, getDb, getOwnerDb } from "~/db/client.server"
-import { event, service, serviceOwner } from "~/db/schema"
+import { destination, event, notificationTarget, service, serviceOwner } from "~/db/schema"
+import { createDestination, setDestinationClosed } from "~/destinations/destinations.server"
+import { type DestinationInput, TIB as ONE_TIB } from "~/destinations/names"
+import { createNotificationTarget } from "~/notifications/targets.server"
+import { fetchJson, refreshPrices } from "~/prices/store.server"
 import { cleanAccountName } from "~/services/names"
 import { addOwner, createService } from "~/services/services.server"
 
@@ -54,6 +63,62 @@ interface Policy {
 }
 
 const S3 = (name: string) => ({ name, type: "s3", endpoint: `https://${name}.example.jp`, bucket: "zuke", prefix: "<id>" })
+
+const AWS = { name: "aws-glacier-ir", type: "s3", endpoint: "https://s3.ap-northeast-1.amazonaws.com", bucket: "zuke", prefix: "<id>", region: "ap-northeast-1", storage_class: "GLACIER_IR" }
+
+const OLD_NAS = { name: "old-nas", type: "local", path: "/mnt/old-nas/zuke/<id>" }
+
+/**
+ * The sample destinations: one of each type, one that takes its prices from
+ * the AWS price list, one that no service uses, and one that owners cannot
+ * choose any more. The sample services also copy to `my-bucket`, which is not
+ * here: a name that nobody registered.
+ */
+const DESTINATIONS: (DestinationInput & { closed?: boolean })[] = [
+  {
+    name: "nii-object",
+    label: "NII オブジェクトストレージ",
+    place: { type: "s3", endpoint: "https://nii-object.example.jp", bucket: "zuke", prefix: null, region: null, storageClass: null },
+    capacityBytes: 100 * ONE_TIB,
+    prices: { source: "manual", storageYenPerTibMonth: 0, restoreYenPerTib: 0 },
+    description: "5 機関の割り当てを使います。\n鍵は、管理者に Slack の #zuke で依頼してください。サービスの置き場ごとに発行します。",
+  },
+  {
+    name: "kashiwa-tape",
+    label: "柏の葉 tape (S3)",
+    place: { type: "s3", endpoint: "https://kashiwa-tape.example.jp", bucket: "zuke", prefix: null, region: null, storageClass: null },
+    capacityBytes: 300 * ONE_TIB,
+    prices: { source: "manual", storageYenPerTibMonth: 300, restoreYenPerTib: 0 },
+    description: "読み出しに時間がかかります。変わらないデータに向いています。",
+  },
+  {
+    name: "aws-glacier-ir",
+    label: "AWS S3 東京 (Glacier Instant Retrieval)",
+    place: { type: "s3", endpoint: AWS.endpoint, bucket: AWS.bucket, prefix: null, region: AWS.region, storageClass: AWS.storage_class },
+    capacityBytes: null,
+    prices: { source: "aws" },
+    description: "90 日より早く消すか上書きした object には、残りの期間の料金がかかります。残す期間が 90 日より短いポリシーには向きません。\n鍵は、管理者に依頼してください。",
+  },
+  {
+    name: "nig-ssh",
+    label: "遺伝研スパコン (ssh)",
+    place: { type: "remote", host: "zuke-nig", path: "/home/zuke/backup" },
+    capacityBytes: 50 * ONE_TIB,
+    prices: { source: "manual", storageYenPerTibMonth: 0, restoreYenPerTib: 0 },
+    description: "DBCLS のホストから写すときに使います。ssh の設定のファイルに、Host zuke-nig を書いてください。",
+  },
+  {
+    name: "old-nas",
+    label: "旧 NAS",
+    place: { type: "local", path: "/mnt/old-nas/zuke" },
+    capacityBytes: 10 * ONE_TIB,
+    prices: { source: "manual", storageYenPerTibMonth: 0, restoreYenPerTib: 0 },
+    description: "2027 年 3 月に止めます。新しいポリシーには使いません。",
+    closed: true,
+  },
+]
+
+const NOTIFICATION_TARGET = { type: "slack" as const, label: "BSI Slack #zuke-alert", url: "https://hooks.slack.com/services/T00000000/B00000000/zukesamplezukesamplezuke" }
 
 const db = getDb()
 
@@ -157,7 +222,7 @@ async function add(accountName: string): Promise<void> {
   const humandbs = await make("humandbs-production")
   const daily: Policy = { name: "daily", every: "1d", keep_snapshots: 30, sources: [{ name: "dump", path: "/data/humandbs/backup/db" }, { name: "uploads", path: "/data/humandbs/uploads" }], destination: S3("nii-object") }
   const weekly: Policy = { name: "weekly", every: "7d", keep_snapshots: 8, sources: [{ name: "runs", path: "/data/humandbs/runs" }], destination: S3("kashiwa-tape") }
-  const monthly: Policy = { name: "monthly", every: "30d", keep_snapshots: 12, sources: [{ name: "archive", path: "/data/humandbs/archive" }], destination: { ...S3("aws-glacier-ir"), storage_class: "GLACIER_IR" } }
+  const monthly: Policy = { name: "monthly", every: "30d", keep_snapshots: 12, sources: [{ name: "archive", path: "/data/humandbs/archive" }], destination: AWS }
   const former: Policy = { ...weekly, name: "every-3-days", every: "3d", keep_snapshots: 10 }
   await history(humandbs, "a014", former, [daily, former], { count: 6, step: 3, ago: 70, currentBytes: 0.9 * TIB, dailyBytes: 4 * GIB })
   await history(humandbs, "a014", monthly, [daily, weekly, monthly], { count: 3, step: 30, ago: 5, currentBytes: 3.0 * TIB, dailyBytes: 0.2 * GIB, hour: 2 })
@@ -224,23 +289,38 @@ async function add(accountName: string): Promise<void> {
   // Registered, and nothing was sent.
   await make("wiki")
 
+  // Copies to a destination that nobody registered.
+  const notebook = await make("lab-notebook")
+  const notebookDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 7, sources: [{ name: "notes", path: "/srv/notebook" }], destination: S3("my-bucket") }
+  await history(notebook, "note1", notebookDaily, [notebookDaily], { count: 4, step: 1, currentBytes: 1.2 * GIB, dailyBytes: 0.01 * GIB })
+
   // Not backed up.
   await make("viewer-production", false)
 
   // Ended some time after its last run.
   const old = await make("old-portal")
-  const oldDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 7, sources: [{ name: "data", path: "/var/portal" }], destination: S3("nii-object") }
+  const oldDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 7, sources: [{ name: "data", path: "/var/portal" }], destination: OLD_NAS }
   await history(old, "portal0", oldDaily, [oldDaily], { count: 5, step: 1, ago: 90, currentBytes: 12.4 * GIB, dailyBytes: 0.05 * GIB })
   await db.update(service).set({ endedAt: new Date(TODAY - 80 * DAY) }).where(eq(service.id, old))
+
+  for (const { closed, ...input } of DESTINATIONS) {
+    await createDestination(db, MARK, input)
+    if (closed === true) await setDestinationClosed(db, MARK, input.name, true)
+  }
+  await createNotificationTarget(db, MARK, NOTIFICATION_TARGET)
+  // The prices of the sample that takes them from AWS. Without the internet, the screens show the defaults.
+  await refreshPrices(db, fetchJson)
 }
 
 async function remove(): Promise<number> {
   const marked = await db.select({ id: serviceOwner.serviceId }).from(serviceOwner).where(eq(serviceOwner.accountName, MARK.accountName))
   const ids = marked.map((one) => one.id)
-  if (ids.length === 0) return 0
-  await db.delete(service).where(inArray(service.id, ids))
+  if (ids.length > 0) await db.delete(service).where(inArray(service.id, ids))
+  const names = DESTINATIONS.map((one) => one.name)
+  await db.delete(destination).where(inArray(destination.name, names))
+  const targets = await db.delete(notificationTarget).where(eq(notificationTarget.url, NOTIFICATION_TARGET.url)).returning({ id: notificationTarget.id })
   // Only the owner of the schema can remove a record.
-  await getOwnerDb().delete(event).where(inArray(event.subjectId, ids))
+  await getOwnerDb().delete(event).where(inArray(event.subjectId, [...ids, ...names, ...targets.map((one) => one.id)]))
   return ids.length
 }
 

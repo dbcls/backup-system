@@ -1,5 +1,6 @@
 import { Link } from "react-router"
 
+import { DestinationName } from "~/destinations/views"
 import { formatDuration, formatInstant, formatSize } from "~/format"
 import { Dash, Mono, Table, Td, Th, Tr } from "~/ui"
 
@@ -15,7 +16,8 @@ export interface RunLineView {
   stopped: boolean
   startedAt: string
   finishedAt: string | null
-  destination: string | null
+  /** The destination that the run copied to. Its label is null when nobody registered the name. */
+  destination: { name: string, label: string | null } | null
   reason: string | null
   sentBytes: number | null
   /** What the destination has after the run: the newest copy and the earlier contents. */
@@ -71,7 +73,7 @@ export function RunLinesTable({ caption, serviceId, runs, columns }: RunLinesTab
               </Td>
               <Td nowrap><Mono>{one.host}</Mono></Td>
               <Td nowrap><Mono>{one.policy}</Mono></Td>
-              {history && <Td nowrap>{one.destination ?? <Dash />}</Td>}
+              {history && <Td>{one.destination === null ? <Dash /> : <DestinationName name={one.destination.name} label={one.destination.label} />}</Td>}
               <Td>
                 <RunStatusTag status={one.status} stopped={one.stopped} />
                 {one.reason !== null && <span className="mt-1 block text-fs-label break-all text-ink-soft">{firstLine(one.reason)}</span>}

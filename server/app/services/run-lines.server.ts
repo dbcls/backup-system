@@ -1,8 +1,8 @@
 import type { RunLineView } from "./run-views"
 import type { RunLine } from "./state.server"
 
-/** A run as a table shows it. */
-export function runLineView(one: RunLine): RunLineView {
+/** A run as a table shows it. `labels` has what the screens call each registered destination. */
+export function runLineView(one: RunLine, labels: Map<string, string>): RunLineView {
   return {
     id: one.id,
     host: one.host,
@@ -11,7 +11,7 @@ export function runLineView(one: RunLine): RunLineView {
     stopped: one.stopped,
     startedAt: one.startedAt.toISOString(),
     finishedAt: one.finishedAt?.toISOString() ?? null,
-    destination: one.destination,
+    destination: one.destination === null ? null : { name: one.destination, label: labels.get(one.destination) ?? null },
     reason: one.reason,
     sentBytes: one.sentBytes,
     // A partial run that failed after its snapshot says the size of the newest copy only.

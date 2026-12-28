@@ -145,6 +145,9 @@ services:
       ZUKE_PUBLIC_URL: http://localhost:${ZUKE_SERVER_PORT:-5173}
       ZUKE_AUTH_ISSUER_URL: http://keycloak.localhost:${ZUKE_KEYCLOAK_PORT:-8180}/realms/zuke-dev
       ZUKE_AUTH_CLIENT_ID: zuke-dev
+      # "off" keeps the dev server from fetching the AWS price lists and the
+      # dollar-yen rate.
+      ZUKE_PRICE_FETCH: ${ZUKE_PRICE_FETCH:-on}
     volumes:
       - ./server:/app
       - server_node_modules:/app/node_modules

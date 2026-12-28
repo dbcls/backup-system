@@ -1,0 +1,1527 @@
+{
+ "formatVersion": "v1.0",
+ "offerCode": "AmazonS3",
+ "version": "20261214230727",
+ "publicationDate": "2026-12-14T23:07:27Z",
+ "products": {
+  "7UEPB6UTDGAYV5MV": {
+   "sku": "7UEPB6UTDGAYV5MV",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-SIA-Select-Returned",
+    "groupDescription": "Data Returned by S3 Select in Standard-Infrequent Access",
+    "usagetype": "APN1-Select-Returned-SIA-Bytes",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "7SW5C4S7338VHS5F": {
+   "sku": "7SW5C4S7338VHS5F",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tier4",
+    "groupDescription": "Lifecycle Transition Requests into Intelligent-Tiering",
+    "usagetype": "APN1-Requests-Tier4",
+    "operation": "S3-INTTransition",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "SMYETCF2GN4N6XJP": {
+   "sku": "SMYETCF2GN4N6XJP",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tier4",
+    "groupDescription": "Lifecycle Transition Requests into Glacier Instant Retrieval",
+    "usagetype": "APN1-Requests-Tier4",
+    "operation": "S3-GIRTransition",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "W4CAEV3FZK6ZUZKM": {
+   "sku": "W4CAEV3FZK6ZUZKM",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-GIR-Retrieval",
+    "groupDescription": "Object Retrieval in Glacier Instant Retrieval",
+    "usagetype": "APN1-Retrieval-GIR",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "MVUSSU9G6H3Y38H9": {
+   "sku": "MVUSSU9G6H3Y38H9",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-SIA-Tier1",
+    "groupDescription": "PUT/COPY/POST or LIST requests to Standard-Infrequent Access",
+    "usagetype": "APN1-Requests-SIA-Tier1",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "CUVWTEC2R2VNTK2B": {
+   "sku": "CUVWTEC2R2VNTK2B",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-ZIA-Select-Returned",
+    "groupDescription": "Data Returned by S3 Select in One Zone-Infrequent Access",
+    "usagetype": "APN1-Select-Returned-ZIA-Bytes",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "GHAV99ZRQAMU5RVG": {
+   "sku": "GHAV99ZRQAMU5RVG",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tier4",
+    "groupDescription": "Lifecycle Transition Requests into One Zone-Infrequent Access",
+    "usagetype": "APN1-Requests-Tier4",
+    "operation": "S3-ZIATransition",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "DF4XGUTPAYFE5ZPK": {
+   "sku": "DF4XGUTPAYFE5ZPK",
+   "productFamily": "Storage",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "availability": "99.9%",
+    "storageClass": "High Performance",
+    "volumeType": "Express One Zone",
+    "usagetype": "APN1-TimedStorage-XZ-ByteHrs",
+    "operation": "",
+    "durability": "99.999999999%",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "ECR8RJV7RKBG4EY9": {
+   "sku": "ECR8RJV7RKBG4EY9",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tables-Tier2",
+    "groupDescription": "GET and all other requests to S3 Table Buckets",
+    "usagetype": "APN1-Tables-Requests-Tier2",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "DTV95CWCGR46UTN3": {
+   "sku": "DTV95CWCGR46UTN3",
+   "productFamily": "Storage",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "availability": "N/A",
+    "storageClass": "Intelligent-Tiering",
+    "volumeType": "Intelligent-Tiering Frequent Access",
+    "usagetype": "APN1-TimedStorage-INT-FA-ByteHrs",
+    "operation": "",
+    "durability": "N/A",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "D3KVSDVBXEK2RRNB": {
+   "sku": "D3KVSDVBXEK2RRNB",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tier2",
+    "groupDescription": "Tier2 Annotation Requests",
+    "usagetype": "APN1-Requests-Annotation-Tier2",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "RCNKWGA94YHBCNFN": {
+   "sku": "RCNKWGA94YHBCNFN",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "transferType": "AWS Outbound",
+    "fromLocation": "Asia Pacific (Tokyo)",
+    "fromLocationType": "AWS Region",
+    "toLocation": "External",
+    "toLocationType": "Other",
+    "usagetype": "APN1-DataTransfer-Out-Bytes",
+    "operation": "",
+    "fromRegionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service",
+    "toRegionCode": ""
+   }
+  },
+  "DUCV6P6RVNW3CNWJ": {
+   "sku": "DUCV6P6RVNW3CNWJ",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-SIA-Retrieval",
+    "groupDescription": "Object Retrieval in Standard-Infrequent Access",
+    "usagetype": "APN1-Retrieval-SIA",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "2W863922ADQCHYP5": {
+   "sku": "2W863922ADQCHYP5",
+   "productFamily": "Storage",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "availability": "N/A",
+    "storageClass": "Archive",
+    "volumeType": "Amazon Glacier Staging",
+    "usagetype": "APN1-TimedStorage-GlacierStaging",
+    "operation": "",
+    "durability": "99.999999999%",
+    "overhead": "Staging Storage",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "PJV7BJVWTFEWHNC2": {
+   "sku": "PJV7BJVWTFEWHNC2",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "transferType": "InterRegion Outbound",
+    "fromLocation": "Asia Pacific (Tokyo)",
+    "fromLocationType": "AWS Region",
+    "toLocation": "Amazon CloudFront",
+    "toLocationType": "AWS Edge Location",
+    "usagetype": "APN1-CloudFront-Out-Bytes",
+    "operation": "",
+    "fromRegionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service",
+    "toRegionCode": ""
+   }
+  },
+  "FBDEU9TQNPWDAKYC": {
+   "sku": "FBDEU9TQNPWDAKYC",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "transferType": "AWS Inbound",
+    "fromLocation": "External",
+    "fromLocationType": "Other",
+    "toLocation": "Asia Pacific (Tokyo)",
+    "toLocationType": "AWS Region",
+    "usagetype": "APN1-DataTransfer-In-Bytes",
+    "operation": "",
+    "fromRegionCode": "",
+    "servicename": "Amazon Simple Storage Service",
+    "toRegionCode": "ap-northeast-1"
+   }
+  },
+  "N5W49KJNT6BSSS5Z": {
+   "sku": "N5W49KJNT6BSSS5Z",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-GIR-Select-Returned",
+    "groupDescription": "Data Returned by S3 Select in Glacier Instant Retrieval",
+    "usagetype": "APN1-Select-Returned-GIR-Bytes",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "WRCKRSVM47VJ76Z7": {
+   "sku": "WRCKRSVM47VJ76Z7",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-ZIA-Tier2",
+    "groupDescription": "GET and all other requests to One Zone-Infrequent Access",
+    "usagetype": "APN1-Requests-ZIA-Tier2",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "QZEHEKP3EA6FQA6Z": {
+   "sku": "QZEHEKP3EA6FQA6Z",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tier3",
+    "groupDescription": "Restore Object",
+    "usagetype": "APN1-Requests-Tier3",
+    "operation": "RestoreObject",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "JW2BH8C5CTC8RAS6": {
+   "sku": "JW2BH8C5CTC8RAS6",
+   "productFamily": "Storage",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "availability": "99.5%",
+    "storageClass": "Infrequent Access",
+    "volumeType": "One Zone - Infrequent Access",
+    "usagetype": "APN1-TimedStorage-ZIA-ByteHrs",
+    "operation": "",
+    "durability": "99.999999999%",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "EB9TFFKXCQD5KUJK": {
+   "sku": "EB9TFFKXCQD5KUJK",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "transferType": "InterRegion Inbound",
+    "fromLocation": "Asia Pacific (Tokyo)",
+    "fromLocationType": "AWS Region",
+    "toLocation": "Amazon CloudFront",
+    "toLocationType": "AWS Edge Location",
+    "usagetype": "APN1-CloudFront-In-Bytes",
+    "operation": "",
+    "fromRegionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service",
+    "toRegionCode": ""
+   }
+  },
+  "EW2ZX5WF75HWG7XJ": {
+   "sku": "EW2ZX5WF75HWG7XJ",
+   "productFamily": "Storage",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "availability": "99.9%",
+    "storageClass": "Archive Instant Retrieval",
+    "volumeType": "Glacier Instant Retrieval",
+    "usagetype": "APN1-TimedStorage-GIR-ByteHrs",
+    "operation": "",
+    "durability": "99.999999999%",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "9WBHAB9QUBHMBST7": {
+   "sku": "9WBHAB9QUBHMBST7",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tables-Tier1",
+    "groupDescription": "PUT/COPY/POST or LIST requests to S3 Table Buckets",
+    "usagetype": "APN1-Tables-Requests-Tier1",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "R9DT92BCYWWH9KQW": {
+   "sku": "R9DT92BCYWWH9KQW",
+   "productFamily": "Storage",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "availability": "99.99%",
+    "storageClass": "Non-Critical Data",
+    "volumeType": "Reduced Redundancy",
+    "usagetype": "APN1-TimedStorage-RRS-ByteHrs",
+    "operation": "",
+    "durability": "99.99%",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "P4NJ67BXRM6NWWZB": {
+   "sku": "P4NJ67BXRM6NWWZB",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-SIA-Tier2",
+    "groupDescription": "GET and all other requests  to Standard-Infrequent Access",
+    "usagetype": "APN1-Requests-SIA-Tier2",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "HRR2D457NWPWESTV": {
+   "sku": "HRR2D457NWPWESTV",
+   "productFamily": "Storage",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "availability": "99.9%",
+    "storageClass": "Infrequent Access",
+    "volumeType": "Standard - Infrequent Access",
+    "usagetype": "APN1-TimedStorage-SIA-ByteHrs",
+    "operation": "",
+    "durability": "99.999999999%",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "XAKHUSC46NWC9PPM": {
+   "sku": "XAKHUSC46NWC9PPM",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tier1",
+    "groupDescription": "PUT/COPY/POST or LIST requests",
+    "usagetype": "APN1-Requests-Tier1",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "P3Q6T3U25VZPKG77": {
+   "sku": "P3Q6T3U25VZPKG77",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tier3",
+    "groupDescription": "Lifecycle Transition Requests into Glacier Deep Archive",
+    "usagetype": "APN1-Requests-Tier3",
+    "operation": "S3-GDATransition",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "BPRJPV5TDSQ8R74Q": {
+   "sku": "BPRJPV5TDSQ8R74Q",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Select-Returned",
+    "groupDescription": "Data Returned by S3 Select in Standard",
+    "usagetype": "APN1-Select-Returned-Bytes",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "BPRN6MQGYFVEUSSD": {
+   "sku": "BPRN6MQGYFVEUSSD",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-XZ-Retrieval",
+    "groupDescription": "Object Retrieval in Express One Zone",
+    "usagetype": "APN1-Retrieval-XZ",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "TEUSEKT87X9QSPQE": {
+   "sku": "TEUSEKT87X9QSPQE",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tier3",
+    "groupDescription": "Lifecycle Transition Requests into Glacier",
+    "usagetype": "APN1-Requests-Tier3",
+    "operation": "S3-GlacierTransition",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "295BHR725RUCG47A": {
+   "sku": "295BHR725RUCG47A",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-ZIA-Tier1",
+    "groupDescription": "PUT/COPY/POST or LIST requests to One Zone-Infrequent Access",
+    "usagetype": "APN1-Requests-ZIA-Tier1",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "8K7QNDTJFG3G97ZU": {
+   "sku": "8K7QNDTJFG3G97ZU",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-GIR-Tier2",
+    "groupDescription": "GET and all other requests to Glacier Instant Retrieval",
+    "usagetype": "APN1-Requests-GIR-Tier2",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "3EDX7DP3A54BBGGY": {
+   "sku": "3EDX7DP3A54BBGGY",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-ZIA-Retrieval",
+    "groupDescription": "Object Retrieval in One Zone-Infrequent Access",
+    "usagetype": "APN1-Retrieval-ZIA",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "3XTQDRGZNE5BDXR4": {
+   "sku": "3XTQDRGZNE5BDXR4",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-GIR-Tier1",
+    "groupDescription": "PUT/COPY/POST or LIST requests to Glacier Instant Retrieval",
+    "usagetype": "APN1-Requests-GIR-Tier1",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "CCBFTMENTDWZHXHX": {
+   "sku": "CCBFTMENTDWZHXHX",
+   "productFamily": "Storage",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "availability": "99.99%",
+    "storageClass": "General Purpose",
+    "volumeType": "Standard",
+    "usagetype": "APN1-TimedStorage-ByteHrs",
+    "operation": "",
+    "durability": "99.999999999%",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "9C7873KU3ZQBD6BJ": {
+   "sku": "9C7873KU3ZQBD6BJ",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tier2",
+    "groupDescription": "GET and all other requests",
+    "usagetype": "APN1-Requests-Tier2",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "SETN8WBDJFV3A3T7": {
+   "sku": "SETN8WBDJFV3A3T7",
+   "productFamily": "API Request",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tier1",
+    "groupDescription": "Tier1 Annotation Requests",
+    "usagetype": "APN1-Requests-Annotation-Tier1",
+    "operation": "",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  },
+  "92ZHVN8PGMJ6RC8Z": {
+   "sku": "92ZHVN8PGMJ6RC8Z",
+   "attributes": {
+    "servicecode": "AmazonS3",
+    "location": "Asia Pacific (Tokyo)",
+    "locationType": "AWS Region",
+    "group": "S3-API-Tier4",
+    "groupDescription": "Lifecycle Transition Requests into Standard-Infrequent Access",
+    "usagetype": "APN1-Requests-Tier4",
+    "operation": "S3-SIATransition",
+    "regionCode": "ap-northeast-1",
+    "servicename": "Amazon Simple Storage Service"
+   }
+  }
+ },
+ "terms": {
+  "OnDemand": {
+   "7UEPB6UTDGAYV5MV": {
+    "7UEPB6UTDGAYV5MV.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "7UEPB6UTDGAYV5MV",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "7UEPB6UTDGAYV5MV.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "7UEPB6UTDGAYV5MV.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.01 per GB - for bytes returned by S3 Select in Standard-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0100000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "7SW5C4S7338VHS5F": {
+    "7SW5C4S7338VHS5F.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "7SW5C4S7338VHS5F",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "7SW5C4S7338VHS5F.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "7SW5C4S7338VHS5F.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.01 per 1,000 transitions to Intelligent Tiering",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000100000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "SMYETCF2GN4N6XJP": {
+    "SMYETCF2GN4N6XJP.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "SMYETCF2GN4N6XJP",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "SMYETCF2GN4N6XJP.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "SMYETCF2GN4N6XJP.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.02 per 1,000 transitions to Glacier Instant Retrieval",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000200000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "W4CAEV3FZK6ZUZKM": {
+    "W4CAEV3FZK6ZUZKM.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "W4CAEV3FZK6ZUZKM",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "W4CAEV3FZK6ZUZKM.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "W4CAEV3FZK6ZUZKM.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.03 per GB - flat fee for all bytes retrieved in Glacier Instant Retrieval",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0300000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "MVUSSU9G6H3Y38H9": {
+    "MVUSSU9G6H3Y38H9.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "MVUSSU9G6H3Y38H9",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "MVUSSU9G6H3Y38H9.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "MVUSSU9G6H3Y38H9.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.01 per 1,000 PUT, COPY, POST or LIST requests to Standard-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000100000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "CUVWTEC2R2VNTK2B": {
+    "CUVWTEC2R2VNTK2B.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "CUVWTEC2R2VNTK2B",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "CUVWTEC2R2VNTK2B.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "CUVWTEC2R2VNTK2B.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.01 per GB - for bytes returned by S3 Select in One Zone-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0100000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "GHAV99ZRQAMU5RVG": {
+    "GHAV99ZRQAMU5RVG.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "GHAV99ZRQAMU5RVG",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "GHAV99ZRQAMU5RVG.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "GHAV99ZRQAMU5RVG.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.01 per 1,000 transitions to One Zone-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000100000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "DF4XGUTPAYFE5ZPK": {
+    "DF4XGUTPAYFE5ZPK.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "DF4XGUTPAYFE5ZPK",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "DF4XGUTPAYFE5ZPK.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "DF4XGUTPAYFE5ZPK.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.124 per GB-Mo of Storage in Express One Zone ",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.1240000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "ECR8RJV7RKBG4EY9": {
+    "ECR8RJV7RKBG4EY9.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "ECR8RJV7RKBG4EY9",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "ECR8RJV7RKBG4EY9.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "ECR8RJV7RKBG4EY9.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.00037 per 1,000 GET and All Other Requests to S3 Table Buckets in Asia Pacific (Tokyo)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000003700"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "DTV95CWCGR46UTN3": {
+    "DTV95CWCGR46UTN3.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "DTV95CWCGR46UTN3",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "DTV95CWCGR46UTN3.JRTCKXETXF.PGHJ3S3EYE": {
+       "rateCode": "DTV95CWCGR46UTN3.JRTCKXETXF.PGHJ3S3EYE",
+       "description": "$0.025 per GB - first 50 TB / month of storage used in Intelligent-Tiering, Frequent Access Tier",
+       "beginRange": "0",
+       "endRange": "51200",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0250000000"
+       },
+       "appliesTo": []
+      },
+      "DTV95CWCGR46UTN3.JRTCKXETXF.D42MF2PVJS": {
+       "rateCode": "DTV95CWCGR46UTN3.JRTCKXETXF.D42MF2PVJS",
+       "description": "$0.024 per GB - next 450 TB / month of storage used in Intelligent-Tiering, Frequent Access Tier",
+       "beginRange": "51200",
+       "endRange": "512000",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0240000000"
+       },
+       "appliesTo": []
+      },
+      "DTV95CWCGR46UTN3.JRTCKXETXF.PXJDJ3YRG3": {
+       "rateCode": "DTV95CWCGR46UTN3.JRTCKXETXF.PXJDJ3YRG3",
+       "description": "$0.023 per GB - over 500 TB / month of storage used in Intelligent-Tiering, Frequent Access Tier",
+       "beginRange": "512000",
+       "endRange": "Inf",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0230000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "D3KVSDVBXEK2RRNB": {
+    "D3KVSDVBXEK2RRNB.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "D3KVSDVBXEK2RRNB",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "D3KVSDVBXEK2RRNB.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "D3KVSDVBXEK2RRNB.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.00037 per 1,000 Tier2 Annotation Requests",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000003700"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "RCNKWGA94YHBCNFN": {
+    "RCNKWGA94YHBCNFN.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "RCNKWGA94YHBCNFN",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "RCNKWGA94YHBCNFN.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "RCNKWGA94YHBCNFN.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0 per GB for S3-DT-AWS Outbound",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0000000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "DUCV6P6RVNW3CNWJ": {
+    "DUCV6P6RVNW3CNWJ.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "DUCV6P6RVNW3CNWJ",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "DUCV6P6RVNW3CNWJ.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "DUCV6P6RVNW3CNWJ.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.01 per GB - flat fee for all bytes retrieved in Standard-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0100000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "2W863922ADQCHYP5": {
+    "2W863922ADQCHYP5.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "2W863922ADQCHYP5",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "2W863922ADQCHYP5.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "2W863922ADQCHYP5.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.023 per GB-Month of storage used in GlacierStagingStorage",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0230000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "PJV7BJVWTFEWHNC2": {
+    "PJV7BJVWTFEWHNC2.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "PJV7BJVWTFEWHNC2",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "PJV7BJVWTFEWHNC2.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "PJV7BJVWTFEWHNC2.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0 per GB for S3-DT-InterRegion Outbound",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0000000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "FBDEU9TQNPWDAKYC": {
+    "FBDEU9TQNPWDAKYC.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "FBDEU9TQNPWDAKYC",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "FBDEU9TQNPWDAKYC.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "FBDEU9TQNPWDAKYC.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0 per GB for S3-DT-AWS Inbound",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0000000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "N5W49KJNT6BSSS5Z": {
+    "N5W49KJNT6BSSS5Z.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "N5W49KJNT6BSSS5Z",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "N5W49KJNT6BSSS5Z.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "N5W49KJNT6BSSS5Z.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.03 per GB - for bytes returned by S3 Select in Glacier Instant Retrieval",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0300000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "WRCKRSVM47VJ76Z7": {
+    "WRCKRSVM47VJ76Z7.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "WRCKRSVM47VJ76Z7",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "WRCKRSVM47VJ76Z7.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "WRCKRSVM47VJ76Z7.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.01 per 10,000 GET and all other requests  to One Zone-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000010000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "QZEHEKP3EA6FQA6Z": {
+    "QZEHEKP3EA6FQA6Z.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "QZEHEKP3EA6FQA6Z",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "QZEHEKP3EA6FQA6Z.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "QZEHEKP3EA6FQA6Z.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0571 per 1,000 Glacier Requests",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000571000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "JW2BH8C5CTC8RAS6": {
+    "JW2BH8C5CTC8RAS6.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "JW2BH8C5CTC8RAS6",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "JW2BH8C5CTC8RAS6.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "JW2BH8C5CTC8RAS6.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.011 per GB-Month of storage used in One Zone-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0110000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "EB9TFFKXCQD5KUJK": {
+    "EB9TFFKXCQD5KUJK.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "EB9TFFKXCQD5KUJK",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "EB9TFFKXCQD5KUJK.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "EB9TFFKXCQD5KUJK.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0 per GB for S3-DT-InterRegion Inbound",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0000000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "EW2ZX5WF75HWG7XJ": {
+    "EW2ZX5WF75HWG7XJ.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "EW2ZX5WF75HWG7XJ",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "EW2ZX5WF75HWG7XJ.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "EW2ZX5WF75HWG7XJ.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.005 per GB-Month of storage used in Glacier Instant Retrieval",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0050000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "9WBHAB9QUBHMBST7": {
+    "9WBHAB9QUBHMBST7.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "9WBHAB9QUBHMBST7",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "9WBHAB9QUBHMBST7.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "9WBHAB9QUBHMBST7.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0047 per 1,000 PUT Requests/COPY/POST or LIST Requests to S3 Table Buckets in Asia Pacific (Tokyo)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000047000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "R9DT92BCYWWH9KQW": {
+    "R9DT92BCYWWH9KQW.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "R9DT92BCYWWH9KQW",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "R9DT92BCYWWH9KQW.JRTCKXETXF.6YNURZBX9Y": {
+       "rateCode": "R9DT92BCYWWH9KQW.JRTCKXETXF.6YNURZBX9Y",
+       "description": "$0.0264 per GB - first 1 TB / month of storage used - Reduced Redundancy Storage",
+       "beginRange": "0",
+       "endRange": "1024",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0264000000"
+       },
+       "appliesTo": []
+      },
+      "R9DT92BCYWWH9KQW.JRTCKXETXF.QUZRP4P8Y4": {
+       "rateCode": "R9DT92BCYWWH9KQW.JRTCKXETXF.QUZRP4P8Y4",
+       "description": "$0.0259 per GB - next 49 TB / month of storage used - Reduced Redundancy Storage",
+       "beginRange": "1024",
+       "endRange": "51200",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0259000000"
+       },
+       "appliesTo": []
+      },
+      "R9DT92BCYWWH9KQW.JRTCKXETXF.D42MF2PVJS": {
+       "rateCode": "R9DT92BCYWWH9KQW.JRTCKXETXF.D42MF2PVJS",
+       "description": "$0.0255 per GB - next 450 TB / month of storage used - Reduced Redundancy Storage",
+       "beginRange": "51200",
+       "endRange": "512000",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0255000000"
+       },
+       "appliesTo": []
+      },
+      "R9DT92BCYWWH9KQW.JRTCKXETXF.YJ98HAVVPP": {
+       "rateCode": "R9DT92BCYWWH9KQW.JRTCKXETXF.YJ98HAVVPP",
+       "description": "$0.0250 per GB - next 500 TB / month of storage used - Reduced Redundancy Storage",
+       "beginRange": "512000",
+       "endRange": "1024000",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0250000000"
+       },
+       "appliesTo": []
+      },
+      "R9DT92BCYWWH9KQW.JRTCKXETXF.J25EHUHHDK": {
+       "rateCode": "R9DT92BCYWWH9KQW.JRTCKXETXF.J25EHUHHDK",
+       "description": "$0.0246 per GB - next 4000 TB / month of storage used - Reduced Redundancy Storage",
+       "beginRange": "1024000",
+       "endRange": "5120000",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0246000000"
+       },
+       "appliesTo": []
+      },
+      "R9DT92BCYWWH9KQW.JRTCKXETXF.JR3K5QW8G3": {
+       "rateCode": "R9DT92BCYWWH9KQW.JRTCKXETXF.JR3K5QW8G3",
+       "description": "$0.0242 per GB - storage used /  month over 5000 TB - Reduced Redundancy Storage",
+       "beginRange": "5120000",
+       "endRange": "Inf",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0242000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "P4NJ67BXRM6NWWZB": {
+    "P4NJ67BXRM6NWWZB.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "P4NJ67BXRM6NWWZB",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "P4NJ67BXRM6NWWZB.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "P4NJ67BXRM6NWWZB.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.01 per 10,000 GET and all other requests  to Standard-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000010000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "HRR2D457NWPWESTV": {
+    "HRR2D457NWPWESTV.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "HRR2D457NWPWESTV",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "HRR2D457NWPWESTV.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "HRR2D457NWPWESTV.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0138 per GB-Month of storage used in Standard-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0138000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "XAKHUSC46NWC9PPM": {
+    "XAKHUSC46NWC9PPM.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "XAKHUSC46NWC9PPM",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "XAKHUSC46NWC9PPM.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "XAKHUSC46NWC9PPM.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0047 per 1,000 PUT, COPY, POST, or LIST requests",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000047000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "P3Q6T3U25VZPKG77": {
+    "P3Q6T3U25VZPKG77.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "P3Q6T3U25VZPKG77",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "P3Q6T3U25VZPKG77.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "P3Q6T3U25VZPKG77.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.065 per 1,000 Lifecycle requests to Glacier Deep Archive in Asia Pacific (Tokyo)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000650000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "BPRJPV5TDSQ8R74Q": {
+    "BPRJPV5TDSQ8R74Q.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "BPRJPV5TDSQ8R74Q",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "BPRJPV5TDSQ8R74Q.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "BPRJPV5TDSQ8R74Q.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0008 per GB - for bytes returned by S3 Select in Standard",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0008000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "BPRN6MQGYFVEUSSD": {
+    "BPRN6MQGYFVEUSSD.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "BPRN6MQGYFVEUSSD",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "BPRN6MQGYFVEUSSD.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "BPRN6MQGYFVEUSSD.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.00056 per GB for Object Retrieval in Express One Zone",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0005600000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "TEUSEKT87X9QSPQE": {
+    "TEUSEKT87X9QSPQE.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "TEUSEKT87X9QSPQE",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "TEUSEKT87X9QSPQE.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "TEUSEKT87X9QSPQE.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.03426  per 1,000 Glacier Requests",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000342600"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "295BHR725RUCG47A": {
+    "295BHR725RUCG47A.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "295BHR725RUCG47A",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "295BHR725RUCG47A.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "295BHR725RUCG47A.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.01 per 1,000 PUT, COPY, POST or LIST requests to One Zone-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000100000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "8K7QNDTJFG3G97ZU": {
+    "8K7QNDTJFG3G97ZU.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "8K7QNDTJFG3G97ZU",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "8K7QNDTJFG3G97ZU.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "8K7QNDTJFG3G97ZU.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.1 per 10,000 GET and all other requests to Glacier Instant Retrieval",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000100000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "3EDX7DP3A54BBGGY": {
+    "3EDX7DP3A54BBGGY.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "3EDX7DP3A54BBGGY",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "3EDX7DP3A54BBGGY.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "3EDX7DP3A54BBGGY.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.01 per GB - flat fee for all bytes retrieved in One Zone-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0100000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "3XTQDRGZNE5BDXR4": {
+    "3XTQDRGZNE5BDXR4.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "3XTQDRGZNE5BDXR4",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "3XTQDRGZNE5BDXR4.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "3XTQDRGZNE5BDXR4.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.02 per 1,000 PUT, COPY, POST or LIST requests to Glacier Instant Retrieval",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000200000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "CCBFTMENTDWZHXHX": {
+    "CCBFTMENTDWZHXHX.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "CCBFTMENTDWZHXHX",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "CCBFTMENTDWZHXHX.JRTCKXETXF.PGHJ3S3EYE": {
+       "rateCode": "CCBFTMENTDWZHXHX.JRTCKXETXF.PGHJ3S3EYE",
+       "description": "$0.025 per GB - first 50 TB / month of storage used",
+       "beginRange": "0",
+       "endRange": "51200",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0250000000"
+       },
+       "appliesTo": []
+      },
+      "CCBFTMENTDWZHXHX.JRTCKXETXF.D42MF2PVJS": {
+       "rateCode": "CCBFTMENTDWZHXHX.JRTCKXETXF.D42MF2PVJS",
+       "description": "$0.024 per GB - next 450 TB / month of storage used",
+       "beginRange": "51200",
+       "endRange": "512000",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0240000000"
+       },
+       "appliesTo": []
+      },
+      "CCBFTMENTDWZHXHX.JRTCKXETXF.PXJDJ3YRG3": {
+       "rateCode": "CCBFTMENTDWZHXHX.JRTCKXETXF.PXJDJ3YRG3",
+       "description": "$0.023 per GB - storage used / month over 500 TB",
+       "beginRange": "512000",
+       "endRange": "Inf",
+       "unit": "GB-Mo",
+       "pricePerUnit": {
+        "USD": "0.0230000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "9C7873KU3ZQBD6BJ": {
+    "9C7873KU3ZQBD6BJ.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "9C7873KU3ZQBD6BJ",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "9C7873KU3ZQBD6BJ.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "9C7873KU3ZQBD6BJ.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0037 per 10,000 GET and all other requests",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000003700"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "SETN8WBDJFV3A3T7": {
+    "SETN8WBDJFV3A3T7.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "SETN8WBDJFV3A3T7",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "SETN8WBDJFV3A3T7.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "SETN8WBDJFV3A3T7.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.0047 per 1,000 Tier1 Annotation Requests",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000047000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "92ZHVN8PGMJ6RC8Z": {
+    "92ZHVN8PGMJ6RC8Z.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "92ZHVN8PGMJ6RC8Z",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "92ZHVN8PGMJ6RC8Z.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "92ZHVN8PGMJ6RC8Z.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.01 per 1,000 transitions to Standard-Infrequent Access",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "Requests",
+       "pricePerUnit": {
+        "USD": "0.0000100000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   }
+  }
+ }
+}

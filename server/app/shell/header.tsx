@@ -20,6 +20,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { label: "サービス", to: "/", under: ["/services"], admin: false },
+  { label: "保存先", to: "/destinations", under: ["/destinations"], admin: false },
   { label: "管理者", to: "/admins", under: ["/admins"], admin: true },
 ]
 

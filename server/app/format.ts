@@ -26,6 +26,30 @@ export function formatNumber(value: number): string {
   return NUMBER.format(value)
 }
 
+const DAY = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" })
+
+/** `2026/12/24`: the day of a time in Japan time, or a day that is written `2026-12-24` as it is. */
+export function formatDay(value: string): string {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  return day === null ? DAY.format(new Date(value)) : `${day[1]}/${day[2]}/${day[3]}`
+}
+
+/**
+ * An amount of yen with about three digits that say something: `23,876`,
+ * `829`, `16.2`, `0.76`, `0`. A unit price for one TiB is a whole number of
+ * yen, and one for a thousand requests is a part of a yen. The zeros at the
+ * end of a fraction are left out: a price that was typed as `50` is `50`.
+ */
+export function formatYen(value: number): string {
+  const digits = value >= 99.95 ? 0 : value >= 9.995 ? 1 : 2
+  return value.toLocaleString("ja-JP", { minimumFractionDigits: 0, maximumFractionDigits: digits })
+}
+
+/** An amount of US dollars as the price list writes it, without the zeros at its end: `0.025`, `0.0138`, `0.114`, `0`. */
+export function formatUsd(value: number): string {
+  return value.toFixed(7).replace(/\.?0+$/, "")
+}
+
 const SIZE_UNITS = ["KiB", "MiB", "GiB", "TiB", "PiB"] as const
 
 /**

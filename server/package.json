@@ -21,6 +21,7 @@
     "admin:revoke": "tsx scripts/admin.ts revoke",
     "samples:add": "tsx scripts/samples.ts add",
     "samples:remove": "tsx scripts/samples.ts remove",
+    "prices:fetch": "tsx scripts/prices.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:migrate:dev": "tsx scripts/migrate.ts && tsx scripts/test-db.ts"

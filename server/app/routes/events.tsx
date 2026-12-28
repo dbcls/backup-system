@@ -1,7 +1,9 @@
 import { requireAdmin } from "~/auth/actor.server"
 import { getDb } from "~/db/client.server"
 import type { EventAction } from "~/db/schema"
+import { COLUMN_LABEL, PRICE_SOURCE_LABEL, RECORDED_COLUMNS, type RecordedColumn, TIB } from "~/destinations/names"
 import { listEvents } from "~/events.server"
+import { formatNumber } from "~/format"
 import { Card, EmptyNotice, Instant, Lead, Mono, SectionHeading, Soft, Table, Td, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/events"
@@ -34,14 +36,71 @@ function textOf(detail: Record<string, unknown>, key: string): string | null {
 
 /** The name that the subject of a record had at the time. The id, which does not change, is beside it. */
 function subjectOf(type: string, detail: Record<string, unknown>): string | null {
-  return type === "service" ? textOf(detail, "label") : textOf(detail, "name") ?? textOf(detail, "accountName")
+  return type === "admin" ? textOf(detail, "name") ?? textOf(detail, "accountName") : textOf(detail, "label")
 }
 
-/** What else a record says, for the operations that are about one owner of a service. */
-function aboutOf(action: EventAction, detail: Record<string, unknown>): string {
-  if (action === "add-owner" || action === "remove-owner") return textOf(detail, "accountName") ?? ""
-  if (action === "grant-admin" && textOf(detail, "invitation") !== null) return "招待リンク"
-  return ""
+/**
+ * A number with every digit that the form takes, which is four after the
+ * point: rounded to fewer, a small change would read as no change.
+ */
+function exact(value: number): string {
+  const [whole, fraction] = String(Number(value.toFixed(4))).split(".")
+  return fraction === undefined ? formatNumber(Number(whole)) : `${formatNumber(Number(whole))}.${fraction}`
+}
+
+/** A value of a column of a destination, as a record of a change has it, in the words of the screens. */
+function columnValue(column: RecordedColumn, value: unknown): string {
+  if (value === null || value === undefined || value === "") return column === "capacityBytes" ? "上限なし" : "なし"
+  if (typeof value === "number") {
+    if (column === "capacityBytes") return `${exact(value / TIB)} TiB`
+    if (column === "storageYenPerTibMonth") return `${exact(value)} 円/TiB/月`
+    if (column === "restoreYenPerTib") return `${exact(value)} 円/TiB`
+    return String(value)
+  }
+  if (typeof value !== "string") return "?"
+  return column === "priceSource" && (value === "manual" || value === "aws") ? PRICE_SOURCE_LABEL[value] : value
+}
+
+/** The changes of a destination that a record has, one on a line: the column, the value before, the value after. */
+function changesOf(detail: Record<string, unknown>): string[] {
+  const changes = detail.changes
+  const lines: string[] = []
+  if (typeof changes === "object" && changes !== null) {
+    for (const column of RECORDED_COLUMNS) {
+      const change = (changes as Record<string, unknown>)[column]
+      if (typeof change !== "object" || change === null) continue
+      const { before, after } = change as { before?: unknown, after?: unknown }
+      lines.push(`${COLUMN_LABEL[column]}: ${columnValue(column, before)} → ${columnValue(column, after)}`)
+    }
+  }
+  if (detail.descriptionChanged === true) lines.push("使い方の説明")
+  return lines
+}
+
+const TARGET_TYPE: Record<string, string> = { slack: "Slack" }
+
+/** What else a record says, one thing on a line. */
+function aboutOf(action: EventAction, detail: Record<string, unknown>): string[] {
+  const one = (text: string | null): string[] => text === null ? [] : [text]
+  switch (action) {
+    case "add-owner":
+    case "remove-owner":
+      return one(textOf(detail, "accountName"))
+    case "grant-admin":
+      return textOf(detail, "invitation") === null ? [] : ["招待リンク"]
+    case "register-destination":
+    case "delete-destination":
+      return one(textOf(detail, "type"))
+    case "update-destination":
+      return changesOf(detail)
+    case "register-notification-target":
+    case "delete-notification-target": {
+      const type = textOf(detail, "type")
+      return one(type === null ? null : TARGET_TYPE[type] ?? type)
+    }
+    default:
+      return []
+  }
 }
 
 const ACTION_LABEL: Record<EventAction, string> = {
@@ -51,6 +110,13 @@ const ACTION_LABEL: Record<EventAction, string> = {
   "add-owner": "担当者を足す",
   "remove-owner": "担当者を外す",
   "reissue-token": "token を発行し直す",
+  "register-destination": "保存先を登録",
+  "update-destination": "保存先を変える",
+  "close-destination": "保存先を新しく選べなくする",
+  "reopen-destination": "保存先を選べるように戻す",
+  "delete-destination": "保存先を削除",
+  "register-notification-target": "通知先を登録",
+  "delete-notification-target": "通知先を削除",
 }
 
 export function meta() {
@@ -64,7 +130,7 @@ export default function Events({ loaderData }: Route.ComponentProps) {
     <Card>
       <SectionHeading>操作の記録</SectionHeading>
       <div className="mt-2">
-        <Lead>誰が見られるかと、誰が結果を送れるかを変えた操作の記録です。</Lead>
+        <Lead>誰が見られるかと、誰が結果を送れるかと、保存先と通知先を変えた操作の記録です。</Lead>
       </div>
       <div className="mt-3">
         {events.length === 0
@@ -92,7 +158,11 @@ export default function Events({ loaderData }: Route.ComponentProps) {
                           {one.subject}
                           <span className="block text-fs-label break-all text-ink-soft"><Mono>{one.subjectId}</Mono></span>
                         </Td>
-                        <Td>{one.about === "" ? <Soft>–</Soft> : one.about}</Td>
+                        <Td>
+                          {one.about.length === 0
+                            ? <Soft>–</Soft>
+                            : one.about.map((line) => <span key={line} className="block break-all">{line}</span>)}
+                        </Td>
                       </Tr>
                     ))}
                   </tbody>

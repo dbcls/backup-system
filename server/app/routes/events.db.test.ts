@@ -70,12 +70,12 @@ describe("the page of the record of the operations", () => {
     const data = await loader(args(await signedIn(ADMIN)))
 
     expect(data.events.map((one) => [one.actor, one.action, one.subject, one.subjectId, one.about])).toStrictEqual([
-      ["Admin (admin)", "revoke-admin", "Bob", "sub-bob", ""],
-      ["Admin (admin)", "grant-admin", "Bob", "sub-bob", ""],
-      ["Alice (alice)", "reissue-token", "of alice", id, ""],
-      ["Alice (alice)", "add-owner", "of alice", id, "bob"],
-      ["Alice (alice)", "register-service", "of alice", id, ""],
-      ["command line", "grant-admin", "Admin", "sub-admin", ""],
+      ["Admin (admin)", "revoke-admin", "Bob", "sub-bob", []],
+      ["Admin (admin)", "grant-admin", "Bob", "sub-bob", []],
+      ["Alice (alice)", "reissue-token", "of alice", id, []],
+      ["Alice (alice)", "add-owner", "of alice", id, ["bob"]],
+      ["Alice (alice)", "register-service", "of alice", id, []],
+      ["command line", "grant-admin", "Admin", "sub-admin", []],
     ])
     const html = render(data)
     for (const label of ["管理者を削除", "管理者を追加", "token を発行し直す", "担当者を足す", "サービスを登録"]) expect(html).toContain(label)

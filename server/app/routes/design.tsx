@@ -21,6 +21,7 @@ import {
   Facts,
   Instant,
   Lead,
+  Meter,
   Mono,
   Page,
   PageHeading,
@@ -31,6 +32,7 @@ import {
   Tabs,
   Tag,
   Td,
+  TextArea,
   TextField,
   TextLink,
   Th,
@@ -242,10 +244,24 @@ export default function Design() {
               <div className="pt-[1.6rem]"><Button type="button" size="md">担当者に足す</Button></div>
             </div>
           </div>
-          <ChoiceGroup legend="backup">
-            <Choice name="sample-backup" value="yes" label="backup する" sub="ホストの directory を、保存先に写します。" defaultChecked />
-            <Choice name="sample-backup" value="no" label="backup しない" sub="データを入力から作り直せるサービスです。" />
-          </ChoiceGroup>
+          <div className="flex flex-col gap-5">
+            <ChoiceGroup legend="backup">
+              <Choice name="sample-backup" value="yes" label="backup する" sub="ホストの directory を、保存先に写します。" defaultChecked />
+              <Choice name="sample-backup" value="no" label="backup しない" sub="データを入力から作り直せるサービスです。" />
+            </ChoiceGroup>
+            <TextArea label="担当者に表示する説明" name="sample-description" rows={3} hint="複数行の文は、書いたまま表示します。" defaultValue={"鍵は、管理者に依頼してください。\nサービスの置き場ごとに発行します。"} />
+          </div>
+        </div>
+      </Part>
+
+      <Part title="量" lead="容量のうち、使っている量は、bar で表示し、横に数を書きます。容量を超えた bar は、色が変わります。">
+        <div className="flex flex-wrap items-center gap-8 text-fs-body-sm">
+          {[[0, 100], [63.7, 100], [100, 100], [120, 100]].map(([value, max]) => (
+            <div key={value} className="flex flex-col gap-1">
+              <Meter value={value ?? 0} max={max ?? 0} label={`容量の ${value} % を使用`} />
+              <span className="text-fs-label text-ink-soft">{`${formatSize((value ?? 0) * 1024 ** 4)} / ${formatSize((max ?? 0) * 1024 ** 4)}`}</span>
+            </div>
+          ))}
         </div>
       </Part>
 

@@ -48,6 +48,12 @@ describe("inFileOrder", () => {
     expect(inFileOrder(copy)).toStrictEqual(copy)
   })
 
+  it.each(["__proto__", "constructor", "toString", "hasOwnProperty"])("keeps a field named %s as it is", (name) => {
+    const copy: unknown = JSON.parse(`{"${name}":"","service":{"${name}":{"id":1}},"policies":[{"${name}":[]}]}`)
+
+    expect(inFileOrder(copy)).toStrictEqual(copy)
+  })
+
   it("changes the order of the fields only, whatever the copy is", () => {
     fc.assert(fc.property(fc.jsonValue(), (copy) => {
       const parsed: unknown = JSON.parse(JSON.stringify(copy))

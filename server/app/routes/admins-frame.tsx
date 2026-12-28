@@ -17,6 +17,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 const TABS = [
   { label: "管理者", to: "/admins", end: true },
+  { label: "通知先", to: "/admins/notifications" },
   { label: "操作の記録", to: "/admins/events" },
 ]
 

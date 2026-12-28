@@ -1,0 +1,391 @@
+{
+ "formatVersion": "v1.0",
+ "offerCode": "AWSDataTransfer",
+ "version": "20261216201215",
+ "publicationDate": "2026-12-16T20:12:15Z",
+ "products": {
+  "W9HQFVVCE9AUG78C": {
+   "sku": "W9HQFVVCE9AUG78C",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AWSDataTransfer",
+    "transferType": "InterRegion Outbound",
+    "fromLocation": "Asia Pacific (Tokyo)",
+    "fromLocationType": "AWS Region",
+    "toLocation": "US East (Atlanta)",
+    "toLocationType": "AWS Local Zone",
+    "usagetype": "APN1-ATL1-AWS-Out-Bytes",
+    "operation": "",
+    "fromRegionCode": "ap-northeast-1",
+    "servicename": "AWS Data Transfer",
+    "toRegionCode": "us-east-1-atl-1"
+   }
+  },
+  "PB257JUQ8U6E6UPM": {
+   "sku": "PB257JUQ8U6E6UPM",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AWSDataTransfer",
+    "transferType": "AWS Outbound",
+    "fromLocation": "Global",
+    "fromLocationType": "AWS Region",
+    "toLocation": "External",
+    "toLocationType": "Other",
+    "usagetype": "Global-DataTransfer-Out-Bytes",
+    "operation": "",
+    "fromRegionCode": "",
+    "servicename": "AWS Data Transfer",
+    "toRegionCode": ""
+   }
+  },
+  "G8JKV4KT9A3MPGU2": {
+   "sku": "G8JKV4KT9A3MPGU2",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AWSDataTransfer",
+    "transferType": "Accelerated AWS Outbound using edge locations outside US, Europe or Japan",
+    "fromLocation": "Asia Pacific (Tokyo)",
+    "fromLocationType": "AWS Region",
+    "toLocation": "External",
+    "toLocationType": "Other",
+    "usagetype": "APN1-DataTransfer-Out-ABytes-T2",
+    "operation": "",
+    "fromRegionCode": "ap-northeast-1",
+    "servicename": "AWS Data Transfer",
+    "toRegionCode": ""
+   }
+  },
+  "4X2XWUWQJU2W4GRP": {
+   "sku": "4X2XWUWQJU2W4GRP",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AWSDataTransfer",
+    "transferType": "Accelerated AWS Outbound from close by location",
+    "fromLocation": "Asia Pacific (Tokyo)",
+    "fromLocationType": "AWS Region",
+    "toLocation": "External",
+    "toLocationType": "Other",
+    "usagetype": "APN1-DataTransfer-Out-ABytes",
+    "operation": "",
+    "fromRegionCode": "ap-northeast-1",
+    "servicename": "AWS Data Transfer",
+    "toRegionCode": ""
+   }
+  },
+  "UFS3N56WEYYKUV47": {
+   "sku": "UFS3N56WEYYKUV47",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AWSDataTransfer",
+    "transferType": "IntraRegion",
+    "fromLocation": "Global",
+    "fromLocationType": "AWS Region",
+    "toLocation": "Global",
+    "toLocationType": "AWS Region",
+    "usagetype": "Global-DataTransfer-Regional-Bytes",
+    "operation": "",
+    "fromRegionCode": "",
+    "servicename": "AWS Data Transfer",
+    "toRegionCode": ""
+   }
+  },
+  "CKNC5S9C94NZBE8X": {
+   "sku": "CKNC5S9C94NZBE8X",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AWSDataTransfer",
+    "transferType": "AWS Inbound",
+    "fromLocation": "External",
+    "fromLocationType": "Other",
+    "toLocation": "Asia Pacific (Tokyo)",
+    "toLocationType": "AWS Region",
+    "usagetype": "APN1-DataTransfer-In-Bytes",
+    "operation": "",
+    "fromRegionCode": "",
+    "servicename": "AWS Data Transfer",
+    "toRegionCode": "ap-northeast-1"
+   }
+  },
+  "5WJ57TH4PWEBYKWW": {
+   "sku": "5WJ57TH4PWEBYKWW",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AWSDataTransfer",
+    "transferType": "Inter Region Peering Data Transfer Outbound",
+    "fromLocation": "Asia Pacific (Tokyo)",
+    "fromLocationType": "AWS Region",
+    "toLocation": "External",
+    "toLocationType": "Other",
+    "usagetype": "APN1-AWS-Out-Bytes",
+    "operation": "",
+    "fromRegionCode": "ap-northeast-1",
+    "servicename": "AWS Data Transfer",
+    "toRegionCode": ""
+   }
+  },
+  "53VKTF2C6HE86NS7": {
+   "sku": "53VKTF2C6HE86NS7",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AWSDataTransfer",
+    "transferType": "Accelerated AWS Outbound using edge locations within US, Europe or Japan",
+    "fromLocation": "Asia Pacific (Tokyo)",
+    "fromLocationType": "AWS Region",
+    "toLocation": "External",
+    "toLocationType": "Other",
+    "usagetype": "APN1-DataTransfer-Out-ABytes-T1",
+    "operation": "",
+    "fromRegionCode": "ap-northeast-1",
+    "servicename": "AWS Data Transfer",
+    "toRegionCode": ""
+   }
+  },
+  "9ESU2G5WSY6FMZR3": {
+   "sku": "9ESU2G5WSY6FMZR3",
+   "productFamily": "Data Transfer",
+   "attributes": {
+    "servicecode": "AWSDataTransfer",
+    "transferType": "AWS Outbound",
+    "fromLocation": "Asia Pacific (Tokyo)",
+    "fromLocationType": "AWS Region",
+    "toLocation": "External",
+    "toLocationType": "Other",
+    "usagetype": "APN1-DataTransfer-Out-Bytes",
+    "operation": "",
+    "fromRegionCode": "ap-northeast-1",
+    "servicename": "AWS Data Transfer",
+    "toRegionCode": ""
+   }
+  }
+ },
+ "terms": {
+  "OnDemand": {
+   "W9HQFVVCE9AUG78C": {
+    "W9HQFVVCE9AUG78C.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "W9HQFVVCE9AUG78C",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "W9HQFVVCE9AUG78C.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "W9HQFVVCE9AUG78C.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.09 per GB - Asia Pacific (Tokyo) Data Transfer from US East (Atlanta)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0900000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "PB257JUQ8U6E6UPM": {
+    "PB257JUQ8U6E6UPM.A429C66SYZ": {
+     "offerTermCode": "A429C66SYZ",
+     "sku": "PB257JUQ8U6E6UPM",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "PB257JUQ8U6E6UPM.A429C66SYZ.ETY2894C67": {
+       "rateCode": "PB257JUQ8U6E6UPM.A429C66SYZ.ETY2894C67",
+       "description": "$0 for 100GB of data transfer out to the internet, aggregated globally, each month",
+       "beginRange": "0",
+       "endRange": "100",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0000000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {
+      "Restriction": "Limited SKU Usage"
+     }
+    }
+   },
+   "G8JKV4KT9A3MPGU2": {
+    "G8JKV4KT9A3MPGU2.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "G8JKV4KT9A3MPGU2",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "G8JKV4KT9A3MPGU2.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "G8JKV4KT9A3MPGU2.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.040 per GB - Amazon S3 accelerated data transfer out (to outside US, Europe or Japan)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0400000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "4X2XWUWQJU2W4GRP": {
+    "4X2XWUWQJU2W4GRP.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "4X2XWUWQJU2W4GRP",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "4X2XWUWQJU2W4GRP.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "4X2XWUWQJU2W4GRP.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.040 per GB - Amazon S3 accelerated data transfer out",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0400000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "UFS3N56WEYYKUV47": {
+    "UFS3N56WEYYKUV47.A429C66SYZ": {
+     "offerTermCode": "A429C66SYZ",
+     "sku": "UFS3N56WEYYKUV47",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "UFS3N56WEYYKUV47.A429C66SYZ.8EEUB22XNJ": {
+       "rateCode": "UFS3N56WEYYKUV47.A429C66SYZ.8EEUB22XNJ",
+       "description": "$0.000 per GB - regional data transfer under the monthly global free tier",
+       "beginRange": "0",
+       "endRange": "1",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0000000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {
+      "Restriction": "Limited SKU Usage"
+     }
+    }
+   },
+   "CKNC5S9C94NZBE8X": {
+    "CKNC5S9C94NZBE8X.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "CKNC5S9C94NZBE8X",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "CKNC5S9C94NZBE8X.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "CKNC5S9C94NZBE8X.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.000 per GB - data transfer in per month",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0000000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "5WJ57TH4PWEBYKWW": {
+    "5WJ57TH4PWEBYKWW.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "5WJ57TH4PWEBYKWW",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "5WJ57TH4PWEBYKWW.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "5WJ57TH4PWEBYKWW.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.09 per GB - Data transfer from Asia Pacific (Tokyo)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0900000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "53VKTF2C6HE86NS7": {
+    "53VKTF2C6HE86NS7.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "53VKTF2C6HE86NS7",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "53VKTF2C6HE86NS7.JRTCKXETXF.6YS6EN2CT7": {
+       "rateCode": "53VKTF2C6HE86NS7.JRTCKXETXF.6YS6EN2CT7",
+       "description": "$0.040 per GB - Amazon S3 accelerated data transfer out (to within US, Europe or Japan)",
+       "beginRange": "0",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0400000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   },
+   "9ESU2G5WSY6FMZR3": {
+    "9ESU2G5WSY6FMZR3.JRTCKXETXF": {
+     "offerTermCode": "JRTCKXETXF",
+     "sku": "9ESU2G5WSY6FMZR3",
+     "effectiveDate": "2026-12-01T00:00:00Z",
+     "priceDimensions": {
+      "9ESU2G5WSY6FMZR3.JRTCKXETXF.Q3Z75P77EN": {
+       "rateCode": "9ESU2G5WSY6FMZR3.JRTCKXETXF.Q3Z75P77EN",
+       "description": "$0.114 per GB - first 10 TB / month data transfer out beyond the global free tier",
+       "beginRange": "0",
+       "endRange": "10240",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.1140000000"
+       },
+       "appliesTo": []
+      },
+      "9ESU2G5WSY6FMZR3.JRTCKXETXF.VF6T3GAUKQ": {
+       "rateCode": "9ESU2G5WSY6FMZR3.JRTCKXETXF.VF6T3GAUKQ",
+       "description": "$0.089 per GB - next 40 TB / month data transfer out",
+       "beginRange": "10240",
+       "endRange": "51200",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0890000000"
+       },
+       "appliesTo": []
+      },
+      "9ESU2G5WSY6FMZR3.JRTCKXETXF.N9EW5UVVPA": {
+       "rateCode": "9ESU2G5WSY6FMZR3.JRTCKXETXF.N9EW5UVVPA",
+       "description": "$0.086 per GB - next 100 TB / month data transfer out",
+       "beginRange": "51200",
+       "endRange": "153600",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0860000000"
+       },
+       "appliesTo": []
+      },
+      "9ESU2G5WSY6FMZR3.JRTCKXETXF.GPHXDESFBB": {
+       "rateCode": "9ESU2G5WSY6FMZR3.JRTCKXETXF.GPHXDESFBB",
+       "description": "$0.084 per GB - greater than 150 TB / month data transfer out",
+       "beginRange": "153600",
+       "endRange": "Inf",
+       "unit": "GB",
+       "pricePerUnit": {
+        "USD": "0.0840000000"
+       },
+       "appliesTo": []
+      }
+     },
+     "termAttributes": {}
+    }
+   }
+  }
+ }
+}

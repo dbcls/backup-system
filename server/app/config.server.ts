@@ -111,6 +111,17 @@ export function loadConfig(env: Env): Config {
   }
 }
 
+/**
+ * Whether the Zuke server fetches the AWS price lists and the dollar-yen
+ * rate: once a day, and when a destination is registered with a region that
+ * has no stored price list. `ZUKE_PRICE_FETCH=off` turns both off, for a
+ * place that must not reach the internet: the screens then show the prices
+ * that are stored, or the defaults.
+ */
+export function priceFetchEnabled(env: Env): boolean {
+  return env.ZUKE_PRICE_FETCH !== "off"
+}
+
 /** Where Keycloak returns a browser that signed in. Registered with the client at Keycloak. */
 export function redirectUriOf(config: Config): string {
   return `${config.publicUrl}/auth/callback`

@@ -8,8 +8,12 @@ import { type EntryContext, type HandleErrorFunction, isRouteErrorResponse, Serv
 import { loadConfig } from "./config.server"
 import { contentSecurityPolicy, newNonce } from "./csp"
 import { failureOf } from "./failure.server"
+import { startPriceRefresh } from "./prices/schedule.server"
 
 export const streamTimeout = 5_000
+
+// The entry is loaded once when the Zuke server starts, which is when the daily fetch of the prices starts too.
+startPriceRefresh()
 
 /**
  * Renders a page, with the nonce that its inline script runs by.

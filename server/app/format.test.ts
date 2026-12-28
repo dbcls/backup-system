@@ -1,7 +1,7 @@
 import fc from "fast-check"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { durationSeconds, formatDuration, formatInstant, formatNumber, formatSize, snapshotInstant } from "./format"
+import { durationSeconds, formatDay, formatDuration, formatInstant, formatNumber, formatSize, formatUsd, formatYen, snapshotInstant } from "./format"
 
 describe("formatInstant", () => {
   afterEach(() => {
@@ -116,5 +116,87 @@ describe("snapshotInstant", () => {
 
   it.each(["", "2026-12-24T03:15:00Z", "20261224T031500", "20261224T0315Z", "20261324T031500Z", "20261224T256000Z", "x20261224T031500Z"])("reads %j as no time", (name) => {
     expect(snapshotInstant(name)).toBeNull()
+  })
+})
+
+describe("formatDay", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it.each([
+    ["2026-12-24", "2026/12/24"],
+    ["2026-01-01", "2026/01/01"],
+    ["2026-12-14T23:07:27Z", "2026/12/15"],
+    ["2026-12-14T14:59:59Z", "2026/12/14"],
+    ["2026-12-14T15:00:00Z", "2026/12/15"],
+    ["2026-12-31T15:00:00.000Z", "2027/01/01"],
+  ])("writes %s as %s", (value, text) => {
+    expect(formatDay(value)).toBe(text)
+  })
+
+  it("writes the same day whatever the time zone of the process is", () => {
+    vi.stubEnv("TZ", "America/New_York")
+
+    expect(formatDay("2026-12-24")).toBe("2026/12/24")
+    expect(formatDay("2026-12-14T23:07:27Z")).toBe("2026/12/15")
+  })
+})
+
+describe("formatYen", () => {
+  it.each([
+    [0, "0"],
+    [0.004, "0"],
+    [0.7, "0.7"],
+    [0.76, "0.76"],
+    [3, "3"],
+    [9.994, "9.99"],
+    [9.995, "10"],
+    [9.996, "10"],
+    [16.24, "16.2"],
+    [50, "50"],
+    [50.5, "50.5"],
+    [99.94, "99.9"],
+    [99.95, "100"],
+    [99.96, "100"],
+    [829.03, "829"],
+    [23876.1, "23,876"],
+    [1234567.8, "1,234,568"],
+  ])("writes %d yen as %s", (value, text) => {
+    expect(formatYen(value)).toBe(text)
+  })
+
+  it("writes a number that is within half of its last digit", () => {
+    fc.assert(fc.property(fc.double({ min: 0, max: 1e12, noNaN: true }), (value) => {
+      const written = Number(formatYen(value).replaceAll(",", ""))
+      const half = value >= 99.95 ? 0.5 : value >= 9.995 ? 0.05 : 0.005
+
+      expect(Math.abs(written - value)).toBeLessThanOrEqual(half + 1e-9)
+    }))
+  })
+})
+
+describe("formatUsd", () => {
+  it.each([
+    [0, "0"],
+    [0.025, "0.025"],
+    [0.0138, "0.0138"],
+    [0.114, "0.114"],
+    [0.00037, "0.00037"],
+    [0.0000047, "0.0000047"],
+    [10, "10"],
+    [100, "100"],
+    [0.1 + 0.2, "0.3"],
+  ])("writes %d dollars as %s", (value, text) => {
+    expect(formatUsd(value)).toBe(text)
+  })
+
+  it("writes a number with up to seven places and no zero at the end of them", () => {
+    fc.assert(fc.property(fc.double({ min: 0, max: 1e9, noNaN: true }), (value) => {
+      const text = formatUsd(value)
+
+      expect(text).toMatch(/^\d+(\.\d{0,6}[1-9])?$/)
+      expect(Math.abs(Number(text) - value)).toBeLessThanOrEqual(5e-8 + value * 1e-15)
+    }))
   })
 })

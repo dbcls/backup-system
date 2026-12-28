@@ -1,6 +1,8 @@
 import { Link } from "react-router"
 
 import { getDb } from "~/db/client.server"
+import { destinationLabels } from "~/destinations/destinations.server"
+import { DestinationName } from "~/destinations/views"
 import { durationSeconds, formatDuration, formatNumber, formatSize, snapshotInstant } from "~/format"
 import { seenService } from "~/services/access.server"
 import { runLineView } from "~/services/run-lines.server"
@@ -15,14 +17,14 @@ import type { Route } from "./+types/service-overview"
 /** The runs that the overview lists. The history has them all. */
 const RUNS_SHOWN = 10
 
-function policyView(row: PolicyRow) {
+function policyView(row: PolicyRow, labels: Map<string, string>) {
   return {
     host: row.host,
     policy: row.policy,
     inConfig: row.inConfig,
     every: row.every,
     keepSnapshots: row.keepSnapshots,
-    destination: row.destination,
+    destination: row.destination === null ? null : { name: row.destination, label: labels.get(row.destination) ?? null },
     running: row.running === null ? null : { id: row.running.id },
     finished: row.finished === null ? null : { id: row.finished.id, status: row.finished.status, reason: row.finished.reason },
     restorableAt: row.restorableAt?.toISOString() ?? null,
@@ -41,12 +43,16 @@ function policyView(row: PolicyRow) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { service } = await seenService(request, params.id)
   const db = getDb()
-  const [summaries, runs] = await Promise.all([summariesOf(db, [service]), runsOf(db, service.id, { offset: 0, limit: RUNS_SHOWN })])
+  const [summaries, runs, labels] = await Promise.all([
+    summariesOf(db, [service]),
+    runsOf(db, service.id, { offset: 0, limit: RUNS_SHOWN }),
+    destinationLabels(db),
+  ])
   const summary = summaries.get(service.id)
   return {
     service: { id: service.id, backup: service.backup, mine: service.mine },
-    policies: (summary?.rows ?? []).map(policyView),
-    runs: runs.map(runLineView),
+    policies: (summary?.rows ?? []).map((row) => policyView(row, labels)),
+    runs: runs.map((one) => runLineView(one, labels)),
     owners: service.owners.map((owner) => ({ accountName: owner.accountName, signedIn: owner.signedIn })),
   }
 }
@@ -125,7 +131,7 @@ export default function ServiceOverview({ loaderData }: Route.ComponentProps) {
                     </Td>
                     <Td nowrap><Every text={one.every} /></Td>
                     <Td nowrap><Kept every={one.every} keep={one.keepSnapshots} /></Td>
-                    <Td nowrap>{one.destination ?? <Dash />}</Td>
+                    <Td>{one.destination === null ? <Dash /> : <DestinationName name={one.destination.name} label={one.destination.label} />}</Td>
                     <Td>
                       <span className="flex flex-wrap items-center gap-1.5">
                         {one.finished !== null && (

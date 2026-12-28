@@ -105,8 +105,10 @@ describe("signing in with the Keycloak of the development environment", () => {
     const label = `live test ${new Date().toISOString()}`
     const made = await browser.send(`${APP}/services/new`, { form: { label, backup: "yes" }, origin: APP })
     expect(made.status).toBe(302)
-    const address = made.headers.get("location") ?? ""
-    expect(address).toMatch(/^\/services\/[0-9a-f-]{36}$/)
+    // Registering goes on to the steps that put zuke on a host.
+    const steps = made.headers.get("location") ?? ""
+    expect(steps).toMatch(/^\/services\/[0-9a-f-]{36}\/setup$/)
+    const address = steps.replace(/\/setup$/, "")
     registered.push(address.replace("/services/", ""))
 
     const file = await browser.send(`${APP}${address}/zuke.json`)

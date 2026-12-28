@@ -51,6 +51,7 @@ docker compose exec server npm run test:live   # 動いている Zuke server と
 docker compose exec server npm run build       # build する
 docker compose exec server npm run samples:add -- <DDBJ account の名前>   # 見本のサービスを、開発用の database に入れる
 docker compose exec server npm run samples:remove                        # 見本のサービスを消す
+docker compose exec server npm run prices:fetch                          # AWS の price list と、ドル・円の値を、今すぐ取得する
 docker compose --profile e2e run --rm e2e      # Playwright でブラウザのテストを実行する
 ```
 
@@ -63,6 +64,8 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 - `Dockerfile` か `compose.yml` を変えたら、`docker compose build` と `docker compose up -d` で image と container を作り直す。container の中で手で入れた package は、container を作り直すと消える。
 - Zuke server の依存を変えたら、`docker compose exec server npm install` で `package-lock.json` を更新し、`docker compose restart server` で dev サーバーに読み込ませる。
 - `samples:add` は、サービスの状態ごとの見本のサービスと、実行の結果を入れ、渡した DDBJ account を担当者にする。その account でログインすると、一覧に表示される。見本のサービスは、名前が `zuke-samples` の担当者を持ち、`samples:remove` は、その担当者がいるサービスを消す。
+- `samples:add` は、見本のサービスが写している保存先と、通知先の見本も入れる。見本の保存先と通知先の名前は、`server/scripts/samples.ts` に並べてあり、`samples:remove` は、その名前の保存先と通知先を消す。
+- dev サーバーも、最初の request を受けた 1 分後から、AWS の price list と、ドル・円の値を取得する。外部に接続できない場所では、既定の値で表示する。repo の直下の `.env` に `ZUKE_PRICE_FETCH=off` を書くと、取得しない。保存先を登録するときの取得も行わない。
 
 ## 画面の作り方
 
@@ -90,9 +93,12 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 | `server/app/api/` | `zuke` から受け取る request の検査と保存 ([api.md](api.md)) |
 | `server/app/auth/` | ログイン、session、管理者、招待リンク |
 | `server/app/services/` | サービスの登録、担当者、token、最初の実行の設定。届いた実行から、サービスの状態を決める処理 |
+| `server/app/destinations/` | 保存先の登録と変更、保存先ごとの使用量 |
+| `server/app/prices/` | AWS の price list と、ドル・円の値の取得。単価の計算 |
+| `server/app/notifications/` | 通知先の登録と削除 |
 | `server/app/ui/`、`server/app/shell/` | 画面の部品と、header と footer |
 | `server/app/db/schema/` | 表の定義 ([data-model.md](data-model.md))。migration は `server/drizzle/` にある |
-| `server/scripts/` | migration の適用と、管理者の追加と削除 |
+| `server/scripts/` | migration の適用、管理者の追加と削除、見本の出し入れ、単価の取得 |
 | `server/tests/e2e/` | ブラウザのテスト |
 | `docker/` | テスト用の `s3` と `sshd` の設定と、開発用の Keycloak の realm |
 | `docs/` | 仕様と手順 |

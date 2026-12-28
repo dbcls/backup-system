@@ -201,7 +201,7 @@ describe("the screens of a service, for an administrator who is not an owner", (
   it("lists the service on the front page", async () => {
     const answer = await ask("/", await signedIn(ADMIN))
 
-    expect(answer.body).toMatchObject({ services: [{ id: serviceId, label: "of alice", status: "success", destinations: ["object-storage"], totalBytes: 1200, owners: ["alice"] }] })
+    expect(answer.body).toMatchObject({ services: [{ id: serviceId, label: "of alice", status: "success", destinations: [{ name: "object-storage", label: null }], totalBytes: 1200, owners: ["alice"] }] })
   })
 })
 

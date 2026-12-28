@@ -1,5 +1,7 @@
 import { readActor } from "~/auth/actor.server"
 import { getDb } from "~/db/client.server"
+import { destinationLabels } from "~/destinations/destinations.server"
+import { DestinationNames } from "~/destinations/views"
 import { formatSize } from "~/format"
 import { listServices } from "~/services/services.server"
 import { summariesOf } from "~/services/state.server"
@@ -20,7 +22,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   if (actor === null) return { services: null }
   const db = getDb()
   const services = await listServices(db, actor)
-  const summaries = await summariesOf(db, services)
+  const [summaries, labels] = await Promise.all([summariesOf(db, services), destinationLabels(db)])
   const listed = services.map((one) => {
     const summary = summaries.get(one.id)
     return {
@@ -28,7 +30,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       label: one.label,
       status: summary?.status ?? "not-installed",
       restorableAt: summary?.restorableAt?.toISOString() ?? null,
-      destinations: summary?.destinations ?? [],
+      destinations: (summary?.destinations ?? []).map((name) => ({ name, label: labels.get(name) ?? null })),
       totalBytes: summary?.totalBytes ?? null,
       owners: one.owners.map((owner) => owner.accountName),
     }
@@ -90,7 +92,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
                         <Td><TextLink to={`/services/${one.id}`}>{one.label}</TextLink></Td>
                         <Td nowrap><ServiceStatusTag status={one.status} /></Td>
                         <Td nowrap><Instant iso={one.restorableAt} /></Td>
-                        <Td>{one.destinations.length === 0 ? <Dash /> : one.destinations.join("、")}</Td>
+                        <Td><DestinationNames items={one.destinations} /></Td>
                         <Td align="right">{one.totalBytes === null ? <Dash /> : formatSize(one.totalBytes)}</Td>
                         <Td>{one.owners.join("、")}</Td>
                       </Tr>
