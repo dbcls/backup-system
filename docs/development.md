@@ -65,6 +65,7 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 - Zuke server の依存を変えたら、`docker compose exec server npm install` で `package-lock.json` を更新し、`docker compose restart server` で dev サーバーに読み込ませる。
 - `samples:add` は、サービスの状態ごとの見本のサービスと、実行の結果を入れ、渡した DDBJ account を担当者にする。その account でログインすると、一覧に表示される。見本のサービスは、名前が `zuke-samples` の担当者を持ち、`samples:remove` は、その担当者がいるサービスを消す。
 - `samples:add` は、見本のサービスが写している保存先と、通知先の見本も入れる。見本の保存先と通知先の名前は、`server/scripts/samples.ts` に並べてあり、`samples:remove` は、その名前の保存先と通知先を消す。
+- `samples:add` は、ポリシーの調整の画面の見本も入れる。directory の木がある scan の結果、同じホストで重なる scan の結果、調整した内容である。調整した内容の見本には、保存先の容量を超えるものと、ホストが 2 つのものがある。
 - dev サーバーも、最初の request を受けた 1 分後から、AWS の price list と、ドル・円の値を取得する。外部に接続できない場所では、既定の値で表示する。repo の直下の `.env` に `ZUKE_PRICE_FETCH=off` を書くと、取得しない。保存先を登録するときの取得も行わない。
 
 ## 画面の作り方
@@ -73,6 +74,8 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 - 画面は、`server/app/ui/` の部品を並べて作る。ボタン、入力欄、表、状態の Tag のような要素を、画面ごとに書かない。header と footer は `server/app/shell/` にある。
 - 画面に `style` の属性を書かない。Content-Security-Policy が inline の style を断るので、ブラウザが無視する ([server.md](server.md) の「ログインと権限」)。
 - 状態は、色だけで伝えない。形と名前を付ける。
+- ポリシーを見分ける色は、`app.css` の `series` の 8 色で、順番を変えない。隣り合う色が、色の見え方が違う人にも見分けられる順である。色の横には、必ず名前を書く。
+- 図の長さは、SVG の属性で書く (`Meter`、`PartsMeter`)。inline の style を使えないためである。
 - 消す操作と、token の発行し直しは、`ConfirmButton` で、何が起きるかを表示してから送る。
 - `http://localhost:5173/_design` は、token と、全ての部品を並べた画面である。開発のときだけ開ける。部品を変えたら、この画面で確かめる。
 
@@ -94,6 +97,8 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 | `server/app/auth/` | ログイン、session、管理者、招待リンク |
 | `server/app/services/` | サービスの登録、担当者、token、最初の実行の設定。届いた実行から、サービスの状態を決める処理 |
 | `server/app/destinations/` | 保存先の登録と変更、保存先ごとの使用量 |
+| `server/app/plan/` | 調整した内容の読み書きと検査、起動する時刻の提案、ポリシーの調整の画面の部品 |
+| `server/app/estimate/` | 使用量と費用の見積もり ([estimate.md](estimate.md)) |
 | `server/app/prices/` | AWS の price list と、ドル・円の値の取得。単価の計算 |
 | `server/app/notifications/` | 通知先の登録と削除 |
 | `server/app/ui/`、`server/app/shell/` | 画面の部品と、header と footer |

@@ -13,7 +13,7 @@
 import { asc, eq, sql } from "drizzle-orm"
 
 import type { Db, Executor } from "~/db/client.server"
-import { destination, run } from "~/db/schema"
+import { destination, planPolicy, run } from "~/db/schema"
 import { actorOf, type EventActor, recordEvent } from "~/events.server"
 
 import { type DestinationChange, type DestinationInput, type DestinationPlace, type DestinationPrices, isDestinationName, RECORDED_COLUMNS, type RecordedColumn } from "./names"
@@ -177,18 +177,32 @@ export async function hasRuns(db: Executor, name: string): Promise<boolean> {
   return found !== undefined
 }
 
+/** Whether a policy of the plan of a service points to the destination. A configuration file could not be made for such a policy without it. */
+export async function isPlanned(db: Executor, name: string): Promise<boolean> {
+  const [found] = await db.select({ one: sql`1` }).from(planPolicy).where(eq(planPolicy.destination, name)).limit(1)
+  return found !== undefined
+}
+
+/** Whether the destination is one that cannot be deleted: a run names it, or a plan points to it. */
+export async function isInUse(db: Executor, name: string): Promise<boolean> {
+  return await hasRuns(db, name) || await isPlanned(db, name)
+}
+
 /**
- * Deletes a destination that no run names: one registered by mistake.
+ * Deletes a destination that nothing uses: one registered by mistake.
  *
  * **Not one that a run names.** Its data may still be there, and the size it
  * uses is shown through its row.
+ *
+ * **Not one that a policy of a plan points to.** The owner chose it, and the
+ * configuration file of the policy is made from its row.
  */
 export async function deleteDestination(db: Db, actor: EventActor, name: string): Promise<"deleted" | "used" | "absent"> {
   if (!isDestinationName(name)) return "absent"
   return db.transaction(async (tx) => {
     const [found] = await tx.select({ label: destination.label, type: destination.type }).from(destination).where(eq(destination.name, name)).for("update")
     if (found === undefined) return "absent"
-    if (await hasRuns(tx, name)) return "used"
+    if (await isInUse(tx, name)) return "used"
     await tx.delete(destination).where(eq(destination.name, name))
     await recordEvent(tx, {
       actor: actorOf(actor),

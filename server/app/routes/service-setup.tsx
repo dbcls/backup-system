@@ -4,6 +4,7 @@ import { loadConfig } from "~/config.server"
 import { getDb } from "~/db/client.server"
 import { formatNumber, formatSize } from "~/format"
 import { seenService } from "~/services/access.server"
+import { ScanUpload } from "~/plan/screen/upload"
 import { configCopyText } from "~/services/config-copy"
 import { firstConfig, scansOf, tokenOf } from "~/services/services.server"
 import { configCopiesOf } from "~/services/state.server"
@@ -99,6 +100,7 @@ export default function ServiceSetup({ loaderData }: Route.ComponentProps) {
               <CodeBlock label="scan のコマンド">{"zuke scan --config <zuke.json の path> <directory>"}</CodeBlock>
               <Text>実行の設定を置かずに、引数で送ることもできます。</Text>
               <CodeBlock label="引数で送る scan のコマンド">{setup.scanByArguments}</CodeBlock>
+              <ScanUpload serviceId={serviceId} />
               {setup.scans.length === 0
                 ? <EmptyNotice>scan の結果は、まだ届いていません。</EmptyNotice>
                 : (

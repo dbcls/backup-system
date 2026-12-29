@@ -28,7 +28,7 @@
 
 ## `zuke scan`
 
-`zuke scan <directory>` は、指定した directory の下の全てのファイルをたどり、directory ごとに、ファイルの数と、大きさの合計と、直近 1 日・7 日・30 日に更新されたファイルの大きさの合計を調べて、Zuke server に送る。送る形は [api.md](api.md) の「scan の結果」にある。
+`zuke scan <directory>` は、指定した directory の下の全てのファイルをたどり、directory ごとに、ファイルの数と、大きさの合計と、直近 1 日・7 日・30 日に更新されたファイルの大きさの合計と、128 KiB より小さいファイルの数と大きさの合計を調べて、Zuke server に送る。送る形は [api.md](api.md) の「scan の結果」にある。
 
 - `zuke scan` が送るのは、directory の名前、directory ごとの数と大きさ、ホストの名前である。ファイルの名前と中身は送らない。
 - `zuke scan` は、`zuke run` と同じたどり方をする。symlink をたどらず、`zuke run` が保存先に中身を置くファイルを数える。ポリシーを決める前に実行するので、実行の設定の `sources[].exclude` は使わない。

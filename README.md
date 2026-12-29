@@ -26,7 +26,7 @@ Zuke は、BSI (DDBJ と DBCLS) のサービスのデータを、外部の保存
 | 保存先 | 写したデータを置く場所。S3 互換のオブジェクトストレージ、ssh で届く別のホストのパス、ホストに mount されたパスの 3 種類がある | |
 | 通知先 | Zuke server が通知を送る先 (Slack の Webhook など) | |
 
-通信は、ホストから Zuke server と保存先に送る向きだけである。Zuke server はホストに接続せず、ホストが実行する内容を決めない。Zuke server を乗っ取られても、各サービスのアカウントでコマンドを実行されないようにするためである。
+通信は、ホストから Zuke server と保存先に送る向きだけである。Zuke server はホストに接続せず、`zuke` は Zuke server から実行の設定を取得しない。Zuke server が出力した実行の設定は、担当者が読んで、ホストに置く。Zuke server を乗っ取られても、担当者がホストのファイルを置き換えるまで、ホストの実行が変わらないようにするためである。
 
 ## docs
 
@@ -43,6 +43,7 @@ Zuke は、BSI (DDBJ と DBCLS) のサービスのデータを、外部の保存
 | [docs/api.md](docs/api.md) | `zuke` が Zuke server に送る、scan の結果と、実行の開始と結果の形を知りたいとき |
 | [docs/data-model.md](docs/data-model.md) | Zuke server が、DB のどの表に何を保存し、届いた scan の結果と実行の開始・結果をどう保存するかを知りたいとき |
 | [docs/screens.md](docs/screens.md) | Zuke server にどの画面があり、何を表示するかを知りたいとき |
+| [docs/estimate.md](docs/estimate.md) | 保存先の使用量と費用の見積もりを、Zuke server がどう出すかを知りたいとき |
 | [docs/development.md](docs/development.md) | 手元で `zuke` と Zuke server を動かし、lint とテストを実行したいとき |
 
 ## License

@@ -474,6 +474,29 @@ describe("storeScanBody", () => {
   })
 })
 
+describe("the small files of a directory", () => {
+  it("are stored as the line has them, and as null when the line has none", async () => {
+    const service = await seedService()
+    const counted = (path: string, files: number, size: number) =>
+      JSON.stringify({ path, files: 3, size: 30, changed: { "1d": 0, "7d": 0, "30d": 0 }, small: { files, size } })
+
+    await store(service.id, [header(), counted("a", 2, 20), counted("b", 0, 0), directory(".")])
+
+    const [stored] = await scans(service.id)
+    expect((await directoriesOf(stored?.id ?? "")).map((row) => [row.path, row.smallFiles, row.smallBytes]))
+      .toStrictEqual([["a", 2, 20], ["b", 0, 0], [".", null, null]])
+  })
+
+  it("refuses a result with a line that has more small files than files, and stores nothing", async () => {
+    const service = await seedService()
+    const wrong = JSON.stringify({ path: "a", files: 1, size: 1, changed: { "1d": 0, "7d": 0, "30d": 0 }, small: { files: 2, size: 0 } })
+
+    expect((await refusalOf(store(service.id, [header(), wrong, directory(".")]))).status).toBe(400)
+
+    expect(await everything()).toStrictEqual({ scans: [], directories: [] })
+  })
+})
+
 describe("scanLimits", () => {
   it("allows the sizes that zuke scan writes for the number of directories, with room", () => {
     // 127,549 directories were 1,541,669 bytes compressed and 17,759,096 bytes as lines.

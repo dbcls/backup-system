@@ -34,6 +34,12 @@ const AllDepths = -1
 
 const day = 24 * time.Hour
 
+// smallFileLimit is the size in bytes under which a file is small. Some
+// storage classes of AWS S3 charge an object smaller than 128 KiB as 128 KiB,
+// and the Zuke server estimates the cost from the number and the size of the
+// small files.
+const smallFileLimit = 128 * 1024
+
 // walkName is the name of the source that the walk uses. The paths of the
 // walk start with it.
 const walkName = "scan"
@@ -62,6 +68,10 @@ type Directory struct {
 	// Changed has the sizes of the files that changed a short time before
 	// the scan.
 	Changed Changed `json:"changed"`
+	// Small has the numbers of the small files. It is written also when both
+	// numbers are zero: the Zuke server takes a line without it as a line
+	// that did not count the small files.
+	Small Small `json:"small"`
 	// Unreadable counts the directories and files that the scan could not
 	// read. Files and Size can be too small when it is not zero.
 	Unreadable int64 `json:"unreadable,omitempty"`
@@ -74,6 +84,13 @@ type Changed struct {
 	Day1  int64 `json:"1d"`
 	Day7  int64 `json:"7d"`
 	Day30 int64 `json:"30d"`
+}
+
+// Small has the number and the sum of the sizes of the files that are
+// smaller than smallFileLimit.
+type Small struct {
+	Files int64 `json:"files"`
+	Size  int64 `json:"size"`
 }
 
 // Options has the input of a scan.
@@ -214,6 +231,10 @@ func (s *scanner) entry(e *snapshot.Entry, readErr error) error {
 		}
 		d.line.Files++
 		d.line.Size += e.Size
+		if e.Size < smallFileLimit {
+			d.line.Small.Files++
+			d.line.Small.Size += e.Size
+		}
 		// The walk has no time for a file that it could not read.
 		if e.MTime.IsZero() {
 			continue

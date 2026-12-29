@@ -6,8 +6,9 @@ import { emptyDatabase } from "~/db/_empty.server"
 import { storeTestRun } from "~/db/_runs.server"
 import { seedService } from "~/db/_seed.server"
 import { destination, event } from "~/db/schema"
+import { savePlan } from "~/plan/plan.server"
 
-import { createDestination, deleteDestination, destinationLabels, findDestination, hasRuns, listDestinations, setDestinationClosed, updateDestination } from "./destinations.server"
+import { createDestination, deleteDestination, destinationLabels, findDestination, hasRuns, isInUse, isPlanned, listDestinations, setDestinationClosed, updateDestination } from "./destinations.server"
 import { type DestinationInput, TIB } from "./names"
 
 /** Registering and changing a destination, and what each operation records. */
@@ -305,6 +306,39 @@ describe("deleteDestination", () => {
 
   it("says that a destination with the name is not there", async () => {
     expect(await deleteDestination(db, ADMIN, "nothing")).toBe("absent")
+  })
+})
+
+describe("a destination that a plan points to", () => {
+  const POLICY = { id: "p", name: "daily", everyDays: 1, keepSnapshots: 30, destination: S3.name, startMinute: 0, weekday: null, slot: 1 }
+
+  async function planned() {
+    await createDestination(db, ADMIN, S3)
+    await createDestination(db, ADMIN, REMOTE)
+    const service = await seedService()
+    expect(await savePlan(db, ADMIN, service.id, 0, { policies: [POLICY], choices: [] })).toStrictEqual({ saved: true })
+    return service
+  }
+
+  it("is not deleted while a policy points to it, also with no run", async () => {
+    await planned()
+
+    expect(await hasRuns(db, S3.name)).toBe(false)
+    expect(await isPlanned(db, S3.name)).toBe(true)
+    expect(await isInUse(db, S3.name)).toBe(true)
+    expect(await deleteDestination(db, ADMIN, S3.name)).toBe("used")
+    expect(await findDestination(db, S3.name)).not.toBeNull()
+    expect((await recorded()).map((one) => one.action)).not.toContain("delete-destination")
+    expect(await deleteDestination(db, ADMIN, REMOTE.name)).toBe("deleted")
+  })
+
+  it("is deleted once no policy points to it", async () => {
+    const service = await planned()
+    await savePlan(db, ADMIN, service.id, 1, { policies: [{ ...POLICY, destination: REMOTE.name }], choices: [] })
+
+    expect(await isInUse(db, S3.name)).toBe(false)
+    expect(await deleteDestination(db, ADMIN, S3.name)).toBe("deleted")
+    expect(await deleteDestination(db, ADMIN, REMOTE.name)).toBe("used")
   })
 })
 

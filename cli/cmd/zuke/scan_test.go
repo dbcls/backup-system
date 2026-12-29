@@ -111,7 +111,7 @@ func TestScan_ServerInTheConfiguration_SendsTheResultAndPrintsTheAddress(t *test
 	if want := []string{"db", "uploads/public", "uploads", "."}; !slices.Equal(paths(dirs), want) {
 		t.Errorf("the result has the directories %q, want %q", paths(dirs), want)
 	}
-	wantRoot := scan.Directory{Path: ".", Files: 2, Size: 5, Changed: scan.Changed{Day1: 3, Day7: 5, Day30: 5}}
+	wantRoot := scan.Directory{Path: ".", Files: 2, Size: 5, Changed: scan.Changed{Day1: 3, Day7: 5, Day30: 5}, Small: scan.Small{Files: 2, Size: 5}}
 	if root := dirs[len(dirs)-1]; root != wantRoot {
 		t.Errorf("the scanned directory is %+v, want %+v", root, wantRoot)
 	}

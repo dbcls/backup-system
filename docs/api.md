@@ -50,7 +50,7 @@ scan の結果は、JSON Lines を gzip で圧縮したものである。`zuke s
 2 行目からは、1 行に 1 つの directory を書く。
 
 ```json
-{"path":"uploads/public","files":10926,"size":2560000000000,"changed":{"1d":1000000000,"7d":7000000000,"30d":30000000000}}
+{"path":"uploads/public","files":10926,"size":2560000000000,"changed":{"1d":1000000000,"7d":7000000000,"30d":30000000000},"small":{"files":8120,"size":311000000}}
 ```
 
 | field | 内容 |
@@ -59,6 +59,7 @@ scan の結果は、JSON Lines を gzip で圧縮したものである。`zuke s
 | `files` | directory の下にある、全ての深さのファイルの数 |
 | `size` | `files` に数えたファイルの、大きさの合計 |
 | `changed` | `files` に数えたファイルのうち、更新時刻が `scanned_at` の前の 1 日・7 日・30 日以内のファイルの、大きさの合計。`7d` は `1d` のファイルを含み、`30d` は `7d` のファイルを含む |
+| `small` | `files` に数えたファイルのうち、大きさが 128 KiB (131,072 byte) より小さいファイルの数 (`files`) と、大きさの合計 (`size`)。Zuke server が、128 KiB より小さい object を 128 KiB として課金する保存先の費用を見積もるのに使う ([estimate.md](estimate.md))。`zuke scan` は、0 個のときも書く。Zuke server は、`small` が無い行を、小さいファイルを数えていない行として受け取る |
 | `unreadable` | directory の下で、`zuke scan` が読めなかった directory とファイルの数。0 のときは書かない。1 以上の行の `files` と `size` は、実際より小さいことがある |
 
 - 行の値は、下の directory の行の値を含む。Zuke server は、下の行の値を足さない。

@@ -50,6 +50,18 @@ export const MIN_STORAGE_DAYS: Record<AwsStorageClass, number> = {
   GLACIER_IR: 90,
 }
 
+/**
+ * The size that an object is charged for at least, in bytes: a smaller object
+ * is charged as one of this size. 0 for a class that has no such rule. The
+ * price list has no field for it.
+ */
+export const MIN_OBJECT_BYTES: Record<AwsStorageClass, number> = {
+  STANDARD: 0,
+  STANDARD_IA: 128 * 1024,
+  ONEZONE_IA: 128 * 1024,
+  GLACIER_IR: 128 * 1024,
+}
+
 const REGION = /^(?:[a-z]{2}(?:-gov|-iso[a-z]?)?|eusc-de)-(?:north|south|east|west|central|northeast|northwest|southeast|southwest)-\d{1,2}$/
 
 /** True for a text of the form of an AWS region code, such as `ap-northeast-1`, `us-east-1`, `us-gov-west-1`. */

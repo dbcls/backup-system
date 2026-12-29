@@ -43,6 +43,21 @@
   --color-critical-fg:     #B73B2C;
   --color-critical-border: #F0BBB2;
 
+  /* The colors that tell the policies of one service apart, in a fixed order.
+     A policy keeps its color. Neighbors in this order stay apart for a reader
+     who does not see red and green, and four of them are too light to be read
+     alone on white, so a name is always written beside the color. */
+  --color-series-1: #257DE0;
+  --color-series-2: #F47230;
+  --color-series-3: #00B894;
+  --color-series-4: #F2A600;
+  --color-series-5: #EE7FAC;
+  --color-series-6: #008A17;
+  --color-series-7: #6A4CE2;
+  --color-series-8: #EC4647;
+  --color-series-other: #C2C2C2;  /* what is not a policy of this service */
+  --color-series-left:  #8F8A99;  /* what this service left under a policy that it no longer has */
+
   /* === Font family ======================================================== */
   --font-sans: "Noto Sans JP Variable", "Helvetica Neue", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;

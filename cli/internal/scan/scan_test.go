@@ -6,7 +6,9 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -107,8 +109,24 @@ func scanDirs(t treetest.T, opts scan.Options) []scan.Directory {
 	return dirs
 }
 
+// dir is the line of a directory whose files are all smaller than 128 KiB.
 func dir(path string, files, size int64) scan.Directory {
-	return scan.Directory{Path: path, Files: files, Size: size}
+	return scan.Directory{Path: path, Files: files, Size: size, Small: scan.Small{Files: files, Size: size}}
+}
+
+// text returns the JSON Lines of a scan result.
+func text(t treetest.T, data []byte) string {
+	t.Helper()
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("the scan result is not gzip: %v", err)
+	}
+	var out bytes.Buffer
+	if _, err := out.ReadFrom(zr); err != nil {
+		t.Fatalf("read the scan result: %v", err)
+	}
+
+	return out.String()
 }
 
 func TestRun_Tree_WritesEachDirectoryAfterTheDirectoriesUnderIt(t *testing.T) {
@@ -197,12 +215,67 @@ func TestRun_ModificationTimes_CountInEachWindowThatIncludesThem(t *testing.T) {
 	want := scan.Directory{
 		Path: "d", Files: 7, Size: 1111111,
 		Changed: scan.Changed{Day1: 11, Day7: 1111, Day30: 111111},
+		Small:   scan.Small{Files: 6, Size: 111111},
 	}
 	if dirs[0] != want {
 		t.Errorf("the directory is %+v, want %+v", dirs[0], want)
 	}
 	if got := dirs[len(dirs)-1].Changed; got != want.Changed {
 		t.Errorf("the scanned directory has the changed sizes %+v, want %+v", got, want.Changed)
+	}
+}
+
+func TestRun_FileSizes_CountsTheFilesUnder128KiBAsSmall(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "a/empty", "", old)
+	write(t, root, "a/sub/under", strings.Repeat("x", 131_071), old)
+	write(t, root, "a/sub/deep/limit", strings.Repeat("x", 131_072), old)
+	write(t, root, "a/sub/deep/one", "x", old)
+	write(t, root, "big/limit", strings.Repeat("x", 131_072), old)
+
+	line := func(path string, files, size, smallFiles, smallSize int64) scan.Directory {
+		return scan.Directory{Path: path, Files: files, Size: size, Small: scan.Small{Files: smallFiles, Size: smallSize}}
+	}
+	deep := line("a/sub/deep", 2, 131_073, 1, 1)
+	sub := line("a/sub", 3, 262_144, 2, 131_072)
+	a := line("a", 4, 262_144, 3, 131_072)
+	big := line("big", 1, 131_072, 0, 0)
+	all := line(".", 5, 393_216, 3, 131_072)
+
+	tests := []struct {
+		depth int
+		want  []scan.Directory
+	}{
+		{scan.AllDepths, []scan.Directory{deep, sub, a, big, all}},
+		{1, []scan.Directory{a, big, all}},
+		{0, []scan.Directory{all}},
+	}
+	for _, tt := range tests {
+		opts := options(root)
+		opts.Depth = tt.depth
+		if dirs := scanDirs(t, opts); !slices.Equal(dirs, tt.want) {
+			t.Errorf("depth %d: the result has\n%+v\nwant\n%+v", tt.depth, dirs, tt.want)
+		}
+	}
+}
+
+func TestRun_DirectoryWithoutSmallFiles_WritesSmallWithZeros(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "big/limit", strings.Repeat("x", 131_072), old)
+	mkdir(t, root, "empty")
+
+	_, data := run(t, options(root))
+
+	want := []string{
+		`{"path":"big","files":1,"size":131072,"changed":{"1d":0,"7d":0,"30d":0},"small":{"files":0,"size":0}}`,
+		`{"path":"empty","files":0,"size":0,"changed":{"1d":0,"7d":0,"30d":0},"small":{"files":0,"size":0}}`,
+		`{"path":".","files":1,"size":131072,"changed":{"1d":0,"7d":0,"30d":0},"small":{"files":0,"size":0}}`,
+	}
+	lines := strings.Split(strings.TrimSuffix(text(t, data), "\n"), "\n")
+	if !slices.Equal(lines[1:], want) {
+		t.Errorf("the directory lines are\n%s\nwant\n%s", strings.Join(lines[1:], "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -219,18 +292,11 @@ func TestRun_NameThatIsNotUTF8_CountsForTheDirectoryAbove(t *testing.T) {
 	if !slices.Equal(dirs, want) {
 		t.Errorf("the result has %+v, want %+v", dirs, want)
 	}
-	zr, err := gzip.NewReader(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var text bytes.Buffer
-	if _, err := text.ReadFrom(zr); err != nil {
-		t.Fatal(err)
-	}
-	if !utf8.Valid(text.Bytes()) {
+	lines := text(t, data)
+	if !utf8.ValidString(lines) {
 		t.Error("the scan result is not valid UTF-8")
 	}
-	if got := strings.Count(text.String(), "\n"); got != 4 {
+	if got := strings.Count(lines, "\n"); got != 4 {
 		t.Errorf("the scan result has %d lines, want 4: a name with a newline must stay on one line", got)
 	}
 }
@@ -290,7 +356,7 @@ func TestRun_DirectoryThatScanCannotList_CountsUnreadable(t *testing.T) {
 	want := []scan.Directory{
 		{Path: "closed", Unreadable: 1},
 		dir("open", 1, 2),
-		{Path: ".", Files: 1, Size: 2, Unreadable: 1},
+		{Path: ".", Files: 1, Size: 2, Small: scan.Small{Files: 1, Size: 2}, Unreadable: 1},
 	}
 	if !slices.Equal(dirs, want) {
 		t.Errorf("the result has %+v, want %+v", dirs, want)
@@ -347,6 +413,20 @@ func TestRun_Property_EachLineHasTheSumOfTheFilesUnderTheDirectory(t *testing.T)
 		opts := options(root)
 		opts.Depth = rapid.IntRange(scan.AllDepths, 4).Draw(rt, "depth")
 		opts.Now = time.Unix(mutatorStart+rapid.Int64Range(0, int64(steps+1)*100_000+40*86_400).Draw(rt, "scan time"), 0)
+		// The mutator writes short files only, so the test adds files with
+		// sizes around the limit of a small file.
+		var parents []string
+		for p, n := range treetest.Read(rt, root) {
+			if n.Type == "dir" {
+				parents = append(parents, p)
+			}
+		}
+		slices.Sort(parents)
+		for i := range rapid.IntRange(0, 5).Draw(rt, "large files") {
+			parent := rapid.SampledFrom(parents).Draw(rt, "parent")
+			size := rapid.SampledFrom([]int{0, 131_071, 131_072, 131_073, 300_000}).Draw(rt, "size")
+			write(rt, root, path.Join(parent, fmt.Sprintf("sized-%d", i)), strings.Repeat("x", size), old)
+		}
 
 		summary, data := run(rt, opts)
 		_, dirs := parse(rt, data)
@@ -368,6 +448,10 @@ func TestRun_Property_EachLineHasTheSumOfTheFilesUnderTheDirectory(t *testing.T)
 				size := int64(len(fn.Content))
 				line.Files++
 				line.Size += size
+				if size < 131_072 {
+					line.Small.Files++
+					line.Small.Size += size
+				}
 				age := opts.Now.Sub(fn.MTime)
 				if age <= day {
 					line.Changed.Day1 += size

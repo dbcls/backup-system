@@ -1,7 +1,8 @@
 /**
  * Samples for looking at the screens in development: a service for every
  * state that a service shows, with runs that end in every way, the
- * destinations that they copy to, and a notification target.
+ * destinations that they copy to, a notification target, and the scan
+ * results and the plans that the screen of the policies shows.
  *
  * The runs and the scan result are stored through the same functions as a
  * request of `zuke`, with times counted back from now. Every sample service
@@ -28,6 +29,8 @@ import { destination, event, notificationTarget, service, serviceOwner } from "~
 import { createDestination, setDestinationClosed } from "~/destinations/destinations.server"
 import { type DestinationInput, TIB as ONE_TIB } from "~/destinations/names"
 import { createNotificationTarget } from "~/notifications/targets.server"
+import type { Plan } from "~/plan/model"
+import { savePlan } from "~/plan/plan.server"
 import { fetchJson, refreshPrices } from "~/prices/store.server"
 import { cleanAccountName } from "~/services/names"
 import { addOwner, createService } from "~/services/services.server"
@@ -195,20 +198,73 @@ async function history(serviceId: string, host: string, policy: Policy, policies
   }
 }
 
-async function scanned(serviceId: string, host: string, root: string, directories: [string, number, number][]): Promise<void> {
+/** A directory of a sample tree: the files directly in it, and the directories under it. */
+interface Dir {
+  name: string
+  /** The files directly in the directory: how many, their size in bytes, and the bytes that change in a day. */
+  own?: [files: number, size: number, daily: number]
+  /** What `zuke scan` could not read directly in the directory. */
+  unreadable?: number
+  under?: Dir[]
+}
+
+interface Line {
+  path: string
+  files: number
+  size: number
+  changed: { "1d": number, "7d": number, "30d": number }
+  small?: { files: number, size: number }
+  unreadable?: number
+}
+
+/** The lines of a tree as `zuke scan` writes them: a directory after the directories under it, each with everything under it added up. */
+function linesOf(dir: Dir, path: string, small: boolean): Line[] {
+  const [files, size, daily] = dir.own ?? [0, 0, 0]
+  const under = (dir.under ?? []).map((one) => linesOf(one, path === "." ? one.name : `${path}/${one.name}`, small))
+  const tops = under.flatMap((lines) => lines.at(-1) ?? [])
+  const sum = (pick: (line: Line) => number, own: number): number => Math.round(tops.reduce((total, line) => total + pick(line), own))
+  // Six of ten files are small ones of 20 KiB, as far as the size of the directory has room for them.
+  const smallFiles = Math.min(Math.round(files * 0.6), Math.floor(size / (20 * 1024)))
+  const line: Line = {
+    path,
+    files: sum((one) => one.files, files),
+    size: sum((one) => one.size, size),
+    changed: {
+      "1d": sum((one) => one.changed["1d"], Math.min(size, daily)),
+      "7d": sum((one) => one.changed["7d"], Math.min(size, daily * 6)),
+      "30d": sum((one) => one.changed["30d"], Math.min(size, daily * 22)),
+    },
+    ...(small ? { small: { files: sum((one) => one.small?.files ?? 0, smallFiles), size: sum((one) => one.small?.size ?? 0, smallFiles * 20 * 1024) } } : {}),
+  }
+  const unreadable = sum((one) => one.unreadable ?? 0, dir.unreadable ?? 0)
+  return [...under.flat(), unreadable > 0 ? { ...line, unreadable } : line]
+}
+
+/**
+ * Stores a scan result of `tree` as the directory `root` of `host`, scanned
+ * `ago` days ago. `small: false` is a result of a `zuke` that does not count
+ * the small files.
+ */
+async function scanned(serviceId: string, host: string, root: string, tree: Omit<Dir, "name">, more: { ago?: number, small?: boolean } = {}): Promise<void> {
   const lines = [
-    JSON.stringify({ zuke_scan: 1, zuke_version: "0.1.0", host, root, scanned_at: instant(TODAY - 3 * DAY).replace(/\.\d+Z$/, "Z") }),
-    ...directories.map(([path, size, daily]) => JSON.stringify({
-      path,
-      files: Math.max(1, Math.round(size / (40 * 1024 * 1024))),
-      size: Math.round(size),
-      changed: { "1d": Math.round(daily), "7d": Math.round(daily * 6), "30d": Math.round(daily * 22) },
-    })),
+    JSON.stringify({ zuke_scan: 1, zuke_version: "0.1.0", host, root, scanned_at: instant(TODAY - (more.ago ?? 3) * DAY).replace(/\.\d+Z$/, "Z") }),
+    ...linesOf({ ...tree, name: "." }, ".", more.small ?? true).map((line) => JSON.stringify(line)),
   ]
   const source = (async function* () {
     for (const line of lines) yield await Promise.resolve(line)
   })()
-  await storeScan(db, serviceId, source, createHash("sha256").update(lines.join("\n")).digest("hex"), scanLimits(1000))
+  await storeScan(db, serviceId, source, createHash("sha256").update(lines.join("\n")).digest("hex"), scanLimits(100_000))
+}
+
+/** Saves `plan` as the plan of the service, as an owner does on the screen of the policies. */
+async function planned(serviceId: string, plan: Plan): Promise<void> {
+  const outcome = await savePlan(db, MARK, serviceId, 0, plan)
+  if (!outcome.saved) throw new Error(`the sample plan was not saved: ${JSON.stringify(outcome)}`)
+}
+
+/** A policy of a sample plan. The id is the name: a sample plan is saved once. */
+function policy(name: string, slot: number, everyDays: number, keepSnapshots: number, destination: string | null, startMinute: number): Plan["policies"][number] {
+  return { id: name, name, everyDays, keepSnapshots, destination, startMinute, weekday: everyDays === 7 ? 0 : null, slot }
 }
 
 async function add(accountName: string): Promise<void> {
@@ -216,6 +272,12 @@ async function add(accountName: string): Promise<void> {
     const id = await createService(db, MARK, { label, backup })
     await addOwner(db, MARK, { id, label }, accountName)
     return id
+  }
+
+  // The plans name the destinations, so the destinations come first.
+  for (const { closed, ...input } of DESTINATIONS) {
+    await createDestination(db, MARK, input)
+    if (closed === true) await setDestinationClosed(db, MARK, input.name, true)
   }
 
   // Every policy succeeds; one host, three destinations, and a policy that was renamed.
@@ -243,19 +305,44 @@ async function add(accountName: string): Promise<void> {
     sentBytes: 2.1 * GIB,
     snapshots: { count: 30, oldest: TODAY - 38 * DAY },
   })
-  await scanned(humandbs, "a014", "/data/humandbs", [
-    ["backup/db", 0.5 * GIB, 0.5 * GIB],
-    ["backup", 0.5 * GIB, 0.5 * GIB],
-    ["uploads/public", 2.3 * TIB, 1 * GIB],
-    ["uploads/private", 0.3 * TIB, 1 * GIB],
-    ["uploads", 2.6 * TIB, 2 * GIB],
-    ["runs/2025", 3.0 * TIB, 0],
-    ["runs/2026", 2.2 * TIB, 20 * GIB],
-    ["runs", 5.2 * TIB, 20 * GIB],
-    ["logs", 120 * GIB, 1 * GIB],
-    ["cache", 800 * GIB, 50 * GIB],
-    [".", 8.72 * TIB, 73.5 * GIB],
-  ])
+  // The tree of the screen of the policies: a directory with more directories under it than one page shows,
+  // one that the scan could not read all of, and one that the plan chose and a later scan does not have.
+  const batches: Dir[] = Array.from({ length: 314 }, (_, index) => ({ name: `batch-${String(index + 1).padStart(4, "0")}`, own: [3000, (4 + index % 7) * GIB, 0.003 * GIB] }))
+  const humandbsTree = (withOldExports: boolean): Omit<Dir, "name"> => ({
+    own: [12, 40 * 1024, 0],
+    under: [
+      { name: "backup", under: [{ name: "db", own: [30, 120 * GIB, 120 * GIB] }] },
+      { name: "cache", own: [400_000, 800 * GIB, 50 * GIB] },
+      { name: "logs", own: [9000, 120 * GIB, 1 * GIB] },
+      ...(withOldExports ? [{ name: "old-exports", own: [2000, 40 * GIB, 0] } satisfies Dir] : []),
+      { name: "runs", under: [{ name: "2025", own: [40_000, 3.0 * TIB, 0] }, { name: "2026", own: [40_000, 2.2 * TIB, 20 * GIB] }] },
+      { name: "uploads", under: [{ name: "private", own: [200_000, 0.3 * TIB, 0.5 * GIB], unreadable: 12 }, { name: "public", under: batches }] },
+    ],
+  })
+  await scanned(humandbs, "a014", "/data/humandbs", humandbsTree(true), { ago: 6 })
+  // An older and narrower scan under the same directory: the newer one is in use.
+  await scanned(humandbs, "a014", "/data/humandbs/uploads", { under: [{ name: "private", own: [190_000, 0.29 * TIB, 0.5 * GIB] }, { name: "public", own: [900_000, 2.2 * TIB, 1 * GIB] }] }, { ago: 12 })
+  // Another directory of the same host has a tree of its own.
+  await scanned(humandbs, "a014", "/home/humandbs/backup", { under: [{ name: "config", own: [200, 2 * 1024 * 1024, 0] }, { name: "dump", own: [38, 212 * GIB, 30 * GIB] }] })
+  await planned(humandbs, {
+    policies: [
+      // Two other services start at the same destination at two o'clock too.
+      policy("daily", 1, 1, 30, "nii-object", 2 * 60),
+      policy("weekly", 2, 7, 8, "kashiwa-tape", 1 * 60 + 10),
+      policy("monthly", 3, 31, 12, "aws-glacier-ir", 4 * 60 + 20),
+    ],
+    choices: [
+      { host: "a014", path: "/data/humandbs/backup/db", policy: "daily" },
+      { host: "a014", path: "/data/humandbs/uploads", policy: "daily" },
+      { host: "a014", path: "/data/humandbs/runs", policy: "weekly" },
+      { host: "a014", path: "/data/humandbs/runs/2025", policy: "monthly" },
+      { host: "a014", path: "/data/humandbs/logs", policy: "weekly" },
+      { host: "a014", path: "/data/humandbs/old-exports", policy: "weekly" },
+      { host: "a014", path: "/home/humandbs/backup/dump", policy: "daily" },
+    ],
+  })
+  // The newest scan does not have `old-exports` any more.
+  await scanned(humandbs, "a014", "/data/humandbs", humandbsTree(false))
 
   // The newest two runs failed.
   const search = await make("search-production")
@@ -273,6 +360,12 @@ async function add(accountName: string): Promise<void> {
     })
   }
 
+  await scanned(search, "search01", "/srv/search", { under: [{ name: "index", own: [8200, 1.2 * TIB, 3.4 * GIB] }, { name: "tmp", own: [300, 14 * GIB, 6 * GIB] }] })
+  await planned(search, {
+    policies: [policy("daily", 1, 1, 14, "nii-object", 2 * 60)],
+    choices: [{ host: "search01", path: "/srv/search/index", policy: "daily" }],
+  })
+
   // One host of two could not read some files.
   const archive = await make("archive-db")
   const archiveDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 30, sources: [{ name: "data", path: "/data/archive" }], destination: S3("kashiwa-tape") }
@@ -280,14 +373,32 @@ async function add(accountName: string): Promise<void> {
   await history(archive, "arc2", archiveDaily, [archiveDaily], { count: 12, step: 1, currentBytes: 21.4 * TIB, dailyBytes: 26 * GIB })
   await send(archive, { host: "arc1", policy: "daily", policies: [archiveDaily], startedAt: TODAY, status: "partial", minutes: 95, unreadable: 12, currentBytes: 20.4 * TIB, historyBytes: 120 * GIB, sentBytes: 25 * GIB, snapshots: { count: 13, oldest: TODAY - 12 * DAY } })
 
+  // The plan of two hosts has a policy for each, and holds more than the destination has room for.
+  await scanned(archive, "arc1", "/data/archive", { under: [{ name: "current", own: [2_100_000, 250 * TIB, 3 * TIB] }, { name: "staging", own: [40_000, 6 * TIB, 2 * TIB] }] })
+  await scanned(archive, "arc2", "/data/archive", { under: [{ name: "current", own: [240_000, 21.4 * TIB, 26 * GIB] }] })
+  await planned(archive, {
+    policies: [policy("daily", 1, 1, 30, "kashiwa-tape", 2 * 60 + 30), policy("daily-arc2", 2, 1, 30, "kashiwa-tape", 3 * 60)],
+    choices: [
+      { host: "arc1", path: "/data/archive/current", policy: "daily" },
+      { host: "arc2", path: "/data/archive/current", policy: "daily-arc2" },
+    ],
+  })
+
   // A run is going on.
   const submission = await make("submission-production")
   const submissionDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 30, sources: [{ name: "dump", path: "/home/submission/backup" }], destination: S3("nii-object") }
   await history(submission, "sub-app1", submissionDaily, [submissionDaily], { count: 9, step: 1, ago: 1, currentBytes: 109.3 * GIB, dailyBytes: 1.1 * GIB })
   await send(submission, { host: "sub-app1", policy: "daily", policies: [submissionDaily], startedAt: Date.now() - 20 * MINUTE, status: "running" })
 
-  // Registered, and nothing was sent.
-  await make("wiki")
+  await scanned(submission, "sub-app1", "/home/submission", { under: [{ name: "backup", own: [420, 109.3 * GIB, 1.1 * GIB] }, { name: "app", own: [61_000, 3.2 * GIB, 0] }] })
+  await planned(submission, {
+    policies: [policy("daily", 1, 1, 30, "nii-object", 2 * 60 + 10)],
+    choices: [{ host: "sub-app1", path: "/home/submission/backup", policy: "daily" }],
+  })
+
+  // Registered and scanned, by a `zuke` that does not count the small files. No plan yet, and nothing was copied.
+  const wiki = await make("wiki")
+  await scanned(wiki, "wiki01", "/var/lib/wiki", { under: [{ name: "attachments", own: [84_000, 61 * GIB, 0.2 * GIB] }, { name: "db-dump", own: [7, 9 * GIB, 9 * GIB] }, { name: "sessions", own: [12_000, 0.4 * GIB, 0.4 * GIB] }] }, { small: false })
 
   // Copies to a destination that nobody registered.
   const notebook = await make("lab-notebook")
@@ -303,10 +414,6 @@ async function add(accountName: string): Promise<void> {
   await history(old, "portal0", oldDaily, [oldDaily], { count: 5, step: 1, ago: 90, currentBytes: 12.4 * GIB, dailyBytes: 0.05 * GIB })
   await db.update(service).set({ endedAt: new Date(TODAY - 80 * DAY) }).where(eq(service.id, old))
 
-  for (const { closed, ...input } of DESTINATIONS) {
-    await createDestination(db, MARK, input)
-    if (closed === true) await setDestinationClosed(db, MARK, input.name, true)
-  }
   await createNotificationTarget(db, MARK, NOTIFICATION_TARGET)
   // The prices of the sample that takes them from AWS. Without the internet, the screens show the defaults.
   await refreshPrices(db, fetchJson)

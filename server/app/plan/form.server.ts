@@ -1,0 +1,51 @@
+/**
+ * The plan that the screen of the policies sends when an owner saves: one
+ * field with the plan as JSON, and the revision that the screen read.
+ *
+ * The shape is checked here, and what the values mean is checked by
+ * `problemsOf` and by the save, which both say what is wrong in words that
+ * the owner reads.
+ */
+
+import { z } from "zod"
+
+import { isStorableText } from "~/api/values"
+
+import type { Plan } from "./model"
+import { MAX_CHOICES, MAX_POLICIES } from "./names"
+
+/** A text that Postgres stores as it is: a value that it cannot take is refused here, and not found by a failed statement. */
+const text = (max: number) => z.string().max(max).refine(isStorableText)
+
+const sent = z.object({
+  policies: z.array(z.object({
+    id: text(64).min(1),
+    name: text(8192),
+    everyDays: z.number(),
+    keepSnapshots: z.number(),
+    destination: text(64).nullable(),
+    startMinute: z.number(),
+    weekday: z.number().nullable(),
+    slot: z.number(),
+  })).max(MAX_POLICIES * 4),
+  choices: z.array(z.object({
+    host: text(255),
+    path: text(8192),
+    policy: text(64).nullable(),
+  })).max(MAX_CHOICES * 4),
+})
+
+/** The plan and the revision of a form, or null when the form does not have them in the shape that the screen sends. */
+export function parsePlanForm(form: FormData): { plan: Plan, revision: number } | null {
+  const json = form.get("plan")
+  const revision = Number(form.get("revision"))
+  if (typeof json !== "string" || !Number.isInteger(revision) || revision < 0) return null
+  let value: unknown
+  try {
+    value = JSON.parse(json)
+  } catch {
+    return null
+  }
+  const parsed = sent.safeParse(value)
+  return parsed.success ? { plan: parsed.data, revision } : null
+}

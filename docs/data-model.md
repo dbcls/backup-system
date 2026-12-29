@@ -21,6 +21,9 @@ Zuke server が、Postgres のどの表に何を保存するかと、`zuke` か�
 | `aws_price_list` | AWS の 1 つの region の price list から読んだ単価 | region |
 | `exchange_rate` | 日本銀行のドル・円の値 1 つ | 値の日付 |
 | `price_fetch` | AWS の price list か、日本銀行の値の、取得元 1 つの最後の取得 | 取得元 |
+| `plan` | サービス 1 つの、調整した内容 | サービス |
+| `plan_policy` | 調整した内容の、ポリシー 1 つ | `id` |
+| `plan_choice` | 調整した内容の、directory 1 つの選択 | サービスと、ホストの名前と、directory の絶対 path |
 
 - `service` の `id` は、Postgres が作る UUID である。実行の設定の `service.id` と、保存先の置き場の名前に使うので、登録の後は変えない。
 - Zuke server は、サービスの状態 ([screens.md](screens.md) の「サービスの一覧」) を、列に保存しない。画面を表示するたびに、`service` と `run` と `host_config` の行から状態を決める。状態の列を別に保存すると、開始と結果が届く順が入れ替わったときに、`run` の行と食い違うためである。
@@ -55,7 +58,7 @@ Zuke server は、誰が見られるかと、誰が結果を送れるかと、�
 
 - `run` の行は、保存先の名前を持ち、`destination` の行への外部キーを張らない。担当者は、ホストの実行の設定を手で書き換えられ、登録されていない名前の結果も届くためである。Zuke server は、登録されていない名前と、その使用量を、保存先の一覧で、管理者に表示する。
 - Zuke server は、保存先の使用量を、列に保存しない。サービス・ホスト・ポリシー・保存先の名前の組ごとに、`current/` と `history/` の両方の大きさがある一番新しい実行の値を足す。担当者がポリシーの保存先を変えた後も、前の保存先の使用量に数え続ける。前の保存先のデータは、管理者が保存先の側で消すまで残るためである。
-- Zuke server が `destination` の行を消すのは、その名前の `run` の行が 1 つも無いときだけである。
+- Zuke server が `destination` の行を消すのは、その名前の `run` の行が 1 つも無く、`plan_policy` の行が 1 つも指していないときだけである。
 - 管理者が入力した単価は、`destination` の行に、円で保存する。price list から取得する保存先の行は、単価を持たない。Zuke server は、表示するたびに、`aws_price_list` の単価と、`exchange_rate` の一番新しい日付の値から、円の単価を決める。単価かドル・円の値が変わったときに、保存先の行を書き換えなくて済むようにするためである。
 - Zuke server は、1 つの region の price list から読んだ単価を、1 つの JSON にまとめて `aws_price_list` の行に保存し、取得のたびに置き換える。取得する region は、price list から取得する保存先の region だけである。
 - Zuke server は、取得の前に、`price_fetch` の行に、取得を始める時刻を書く。前の取得から決まった時間がたっていないときは、行を書けない。行を書けた process だけが取得するので、Zuke server を複数の process で動かしても、同じ取得が重ならない。前の取得ができたときは 24 時間、できなかったときは 1 時間たつと、次の取得ができる。
@@ -63,6 +66,8 @@ Zuke server は、誰が見られるかと、誰が結果を送れるかと、�
 ## scan の結果
 
 - Zuke server は、scan の結果の 1 行目を `scan` の 1 行に、2 行目からの 1 行を `scan_directory` の 1 行に保存する。`scan_directory` の値は、届いた行の値のままで、下の directory の値を足さない。
+- Zuke server は、`small` ([api.md](api.md) の「scan の結果」) が無い行の、128 KiB より小さいファイルの数と大きさを、空で保存する。小さいファイルが 0 個の行と、数えていない行を、見分けるためである。
+- 担当者は、ポリシーの調整の画面で、scan の結果を消せる。Zuke server は、消した scan の結果の下の directory の選択 (「調整した内容」) を消さない。
 - Zuke server は、`scan_directory` の行に、上の directory の path も保存する。ポリシーの調整の画面を表示するときに、担当者が開いた directory の直下の行だけを読むためである。
 - Zuke server は、届いた body を一時ファイルに書いてから、展開しながら 1 行ずつ読み、決まった数の行ごとにまとめて DB に書く。directory が多い結果を、全て memory に読まないためである。一時ファイルに書くのは、transaction の長さを、body が届く速さに左右させないためである。
 - Zuke server は、DB に書く前に、一時ファイルの行を数え、上限 ([server.md](server.md) の「`zuke` から受け取るもの」) を超えた結果に 413 を返す。上限を超えた結果の行を、上限まで DB に書いてから取り消さないためである。
@@ -70,6 +75,18 @@ Zuke server は、誰が見られるかと、誰が結果を送れるかと、�
 - Zuke server は、同じサービス・ホスト・directory の結果を、`scanned_at` が一番新しいものだけ残す。新しい結果を保存する transaction の中で、前の結果の行を消す。
 - `scanned_at` が古い結果と、保存してある結果と body が同じ結果は、保存せずに、保存したときと同じ response を返す。古い結果も、最後の行まで読んで検査し、形が違えば 400 を返す。`zuke scan` が送り直した同じ結果で、状態を変えないためである。body が同じかどうかは、`scan` の行に保存した body の SHA-256 で比べる。`scanned_at` は秒の単位なので、同じ directory を 1 秒の間に 2 回 scan した結果を、時刻だけでは見分けられないためである。
 - 担当者が画面から送った scan の結果のファイルも、同じ処理で保存する。
+
+## 調整した内容
+
+- Zuke server は、担当者がポリシーの調整の画面で保存した内容を、`plan` と `plan_policy` と `plan_choice` に保存する。調整した内容は、サービスに 1 つである。ホストが 1 つのサービスの担当者が、ホストを意識せずに済み、保存先ごとの見積もりが、サービスの合計になるためである。
+- `plan_choice` の 1 行は、担当者が選んだ directory 1 つで、ホストの名前と、directory の絶対 path で見分ける。`scan_directory` の行を指さないのは、担当者が scan し直すと行が入れ替わるためと、scan する directory を変えても、選択を残すためである。
+- Zuke server は、担当者が選んだ directory だけを行にする。行が無い directory は、一番近い上の directory の行に従い、上にも行が無い directory は、写さない。上の directory と同じ選択は、保存のときに行にしない。実行の設定の `sources[]` が、同じ directory を 2 回写さないようにするためである。
+- `plan_policy` の行は、名前ではなく `id` で見分ける。担当者がポリシーの名前を変えても、directory の選択が外れないようにするためである。
+- `plan_policy` の行は、保存先の名前で、`destination` の行を指す。担当者が選べるのは、管理者が登録した保存先だけのためである。
+- ポリシーを選んだ directory の `plan_choice` の行は、実行の設定の `sources[].name` を持つ。Zuke server は、ポリシーを選んだ directory を最初に保存するときに名前を決め、directory がポリシーで写されている間は、後の保存で変えない ([server.md](server.md) の「実行の設定の出力」)。
+- Zuke server は、1 回の保存を 1 つの transaction で行い、保存のたびに、`plan` の行の番号を 1 増やす。画面が読んだ後に、別の担当者が保存していたときは、後の保存を断る。2 人の担当者が、互いの変更を、気づかずに上書きしないようにするためである。
+- Zuke server は、調整した内容の保存を、操作の記録に残さない。誰が見られるかと、誰が結果を送れるかと、管理者が登録するものを変えないためである。`plan` の行に、最後に保存した時刻と、保存した人の名前を書く。
+- Zuke server は、見積もりと、実行の設定と、crontab の行を保存しない。表示するたびに、調整した内容と、scan の結果と、保存先の今の値から作る ([estimate.md](estimate.md)、[server.md](server.md) の「実行の設定の出力」)。
 
 ## 実行の開始と結果
 

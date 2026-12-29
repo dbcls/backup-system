@@ -31,8 +31,14 @@ const directory = z.object({
   files: count,
   size: count,
   changed: z.object({ "1d": count, "7d": count, "30d": count }),
+  small: z.object({ files: count, size: count }).optional(),
   unreadable: count.optional(),
-})
+}).refine(
+  // The small files are among the files of the line, so a line that says more
+  // of them is wrong, and an estimate made from it would be below zero.
+  (line) => line.small === undefined || (line.small.files <= line.files && line.small.size <= line.size),
+  { path: ["small"], error: "must not be more than files and size" },
+)
 
 export interface ScanHeader {
   zukeVersion: string
@@ -51,6 +57,9 @@ export interface ScanDirectoryLine {
   changed7d: number
   changed30d: number
   unreadable: number
+  /** The files smaller than 128 KiB. Null when the line did not count them. */
+  smallFiles: number | null
+  smallBytes: number | null
 }
 
 /** The path of the scanned directory itself in a result. */
@@ -127,5 +136,7 @@ export function parseScanDirectory(line: string, lineNumber: number): ScanDirect
     changed7d: value.changed["7d"],
     changed30d: value.changed["30d"],
     unreadable: value.unreadable ?? 0,
+    smallFiles: value.small?.files ?? null,
+    smallBytes: value.small?.size ?? null,
   }
 }

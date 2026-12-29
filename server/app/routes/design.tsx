@@ -8,6 +8,8 @@ import {
   ButtonLink,
   Callout,
   Card,
+  CellInput,
+  CellSelect,
   Choice,
   ChoiceGroup,
   cn,
@@ -26,8 +28,10 @@ import {
   Page,
   PageHeading,
   Pager,
+  PartsMeter,
   SectionHeading,
   Soft,
+  Swatch,
   Table,
   Tabs,
   Tag,
@@ -262,6 +266,55 @@ export default function Design() {
               <span className="text-fs-label text-ink-soft">{`${formatSize((value ?? 0) * 1024 ** 4)} / ${formatSize((max ?? 0) * 1024 ** 4)}`}</span>
             </div>
           ))}
+        </div>
+      </Part>
+
+      <Part title="内訳のある量" lead="容量を、何が使っているかに分けた bar です。分けたものの名前と量は、色の印と一緒に、横に書きます。色は 8 個で、ポリシーは、消しても色が変わりません。">
+        <div className="flex max-w-md flex-col gap-2 text-fs-body-sm">
+          <PartsMeter
+            label="容量 100 TiB のうち、71.7 TiB を使う見積もり"
+            max={100}
+            parts={[
+              { series: "other", value: 61, title: "他のサービス 61.0 TiB" },
+              { series: "left", value: 1.2, title: "調整した内容に無いデータ 1.20 TiB" },
+              { series: 1, value: 6.3, title: "daily 6.30 TiB" },
+              { series: 2, value: 3.2, title: "weekly 3.20 TiB" },
+            ]}
+          />
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {Array.from({ length: 8 }, (_, index) => (
+              <span key={index} className="inline-flex items-center gap-1.5">
+                <Swatch series={index + 1} />
+                {`ポリシー ${index + 1}`}
+              </span>
+            ))}
+            <span className="inline-flex items-center gap-1.5">
+              <Swatch series="other" />
+              他のサービス
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Swatch series="left" />
+              調整した内容に無いデータ
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Swatch series={null} />
+              写さない
+            </span>
+          </div>
+        </div>
+      </Part>
+
+      <Part title="表の中の入力" lead="表の行の中で値を変えるときは、label の無い小さい入力欄を使います。何の入力欄かは、読み上げ用の名前で伝えます。">
+        <div className="flex flex-wrap items-center gap-3 text-fs-body-sm">
+          <CellInput label="ポリシーの名前の見本" mono defaultValue="daily" />
+          <CellInput label="数の見本" type="number" width="number" defaultValue={30} />
+          <CellInput label="時刻の見本" type="time" width="time" mono defaultValue="03:40" />
+          <CellInput label="断られた値の見本" mono invalid defaultValue="da ily" />
+          <CellSelect label="選択の見本" defaultValue="b">
+            <option value="a">上の directory に従う</option>
+            <option value="b">daily (毎日、30 個)</option>
+            <option value="c">写さない</option>
+          </CellSelect>
         </div>
       </Part>
 

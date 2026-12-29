@@ -18,6 +18,8 @@ export default [
     route("settings", "routes/service-settings.tsx"),
   ]),
   route("services/:id/zuke.json", "routes/service-config.ts"),
+  route("services/:id/scans", "routes/service-scans.ts"),
+  route("services/:id/plan/directories", "routes/service-plan-directories.ts"),
   route("destinations", "routes/destinations.tsx"),
   route("destinations/new", "routes/destination-new.tsx"),
   route("destinations/:name", "routes/destination.tsx"),

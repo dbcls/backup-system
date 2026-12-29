@@ -1,6 +1,7 @@
 export * from "./auth"
 export * from "./destination"
 export * from "./event"
+export * from "./plan"
 export * from "./price"
 export * from "./run"
 export * from "./scan"

@@ -58,6 +58,13 @@ export const scanDirectory = pgTable("scan_directory", {
   changed7d: bigint("changed_7d", { mode: "number" }).notNull(),
   changed30d: bigint("changed_30d", { mode: "number" }).notNull(),
   unreadable: bigint({ mode: "number" }).notNull().default(0),
+  /**
+   * The files under the directory that are smaller than 128 KiB: how many
+   * there are, and their sizes together. Null in a line that did not count
+   * them, which is not a line with none.
+   */
+  smallFiles: bigint({ mode: "number" }),
+  smallBytes: bigint({ mode: "number" }),
 }, (t) => [
   primaryKey({ columns: [t.scanId, t.seq] }),
   // On a hash, because a path can be longer than an index entry may be.

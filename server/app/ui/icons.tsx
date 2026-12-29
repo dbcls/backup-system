@@ -22,6 +22,8 @@ export type IconName =
   | "triangle-alert"
   | "circle-check"
   | "info"
+  | "chevron-right"
+  | "chevron-down"
 
 const NODES: Record<IconName, ReactNode> = {
   "external": (
@@ -90,6 +92,8 @@ const NODES: Record<IconName, ReactNode> = {
       <path d="M12 8h.01" />
     </>
   ),
+  "chevron-right": <path d="m9 18 6-6-6-6" />,
+  "chevron-down": <path d="m6 9 6 6 6-6" />,
 }
 
 interface IconProps {

@@ -77,6 +77,8 @@ describe("parseScanDirectory", () => {
       changed7d: 7,
       changed30d: 30,
       unreadable: 0,
+      smallFiles: null,
+      smallBytes: null,
     })
   })
 
@@ -149,6 +151,35 @@ describe("parseScanDirectory", () => {
       expect(accepted.split("/")).not.toContain("")
       expect(accepted).not.toContain("\u0000")
     }))
+  })
+})
+
+describe("the small files of a line", () => {
+  const read = (small: unknown) => parseScanDirectory(JSON.stringify({ ...DIRECTORY, files: 10, size: 1000, small }), 2)
+
+  it("is null when the line has no small, which is not 0", () => {
+    expect(read(undefined)).toMatchObject({ smallFiles: null, smallBytes: null })
+  })
+
+  it.each([
+    [{ files: 0, size: 0 }],
+    [{ files: 10, size: 1000 }],
+  ])("reads %j", (small) => {
+    expect(read(small)).toMatchObject({ smallFiles: small.files, smallBytes: small.size })
+  })
+
+  it.each([
+    ["more files than the line has", { files: 11, size: 0 }],
+    ["more bytes than the line has", { files: 0, size: 1001 }],
+    ["files below zero", { files: -1, size: 0 }],
+    ["bytes below zero", { files: 0, size: -1 }],
+    ["a fraction of a file", { files: 1.5, size: 0 }],
+    ["a fraction of a byte", { files: 1, size: 0.5 }],
+    ["no size", { files: 1 }],
+    ["no files", { size: 1 }],
+    ["null", null],
+  ])("is refused with %s", (_what, small) => {
+    expect(refusalOf(() => read(small))).toMatchObject({ status: 400, message: expect.stringContaining("small") as string })
   })
 })
 

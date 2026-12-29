@@ -2,7 +2,7 @@ import { data, redirect } from "react-router"
 
 import { requireActor, requireAdmin } from "~/auth/actor.server"
 import { getDb } from "~/db/client.server"
-import { deleteDestination, findDestination, hasRuns, setDestinationClosed } from "~/destinations/destinations.server"
+import { deleteDestination, findDestination, isInUse, setDestinationClosed } from "~/destinations/destinations.server"
 import { placeOfService, TYPE_LABEL } from "~/destinations/names"
 import { awsClassOf, awsPriceTable, type PriceStep } from "~/destinations/prices"
 import { priceListViews, priceRegionOf, pricesFor, unitPricesOf } from "~/destinations/read.server"
@@ -30,7 +30,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     usageByService(db, found.name),
     pricesFor(db, [found]),
     actor.isAdmin ? Promise.resolve(new Set<string>()) : ownedServiceIds(db, actor.sub),
-    actor.isAdmin ? hasRuns(db, found.name) : Promise.resolve(true),
+    actor.isAdmin ? isInUse(db, found.name) : Promise.resolve(true),
   ])
   const usageBytes = all.reduce((sum, one) => sum + (one.bytes ?? 0), 0)
   const forReader = usageForReader(all, { isAdmin: actor.isAdmin, owned })
@@ -66,7 +66,7 @@ const SAID = {
   closed: { status: 200, ok: true, message: "新しく選べない保存先にしました。" },
   reopened: { status: 200, ok: true, message: "選べる保存先に戻しました。" },
   already: { status: 409, ok: false, message: "この保存先は、すでにその状態です。" },
-  used: { status: 409, ok: false, message: "実行の結果が届いている保存先は、削除できません。" },
+  used: { status: 409, ok: false, message: "実行の結果が届いている保存先と、サービスの調整した内容のポリシーが指している保存先は、削除できません。" },
 } as const
 
 function said(key: keyof typeof SAID) {
@@ -313,7 +313,7 @@ export default function Destination({ loaderData, actionData }: Route.ComponentP
               </form>
             </div>
             <div className="flex flex-col items-start gap-2 border-t border-brand-soft pt-4">
-              <Lead>削除できるのは、実行の結果が 1 つも届いていない保存先だけです。名前を間違えて登録したときに使います。</Lead>
+              <Lead>削除できるのは、実行の結果が 1 つも届いておらず、どのサービスの調整した内容も指していない保存先だけです。名前を間違えて登録したときに使います。</Lead>
               {deletable
                 ? (
                     <ConfirmButton label="保存先を削除する" title={`${destination.label} を削除しますか`} confirm="削除する" fields={{ intent: "delete" }}>

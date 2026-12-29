@@ -8,6 +8,7 @@
 
 - サービスを登録すると、Zuke server が、ホストへの導入の画面に、最初の実行の設定を表示する。最初の実行の設定には、`service` と `server` だけが書いてある。`zuke scan` は、最初の実行の設定から Zuke server のアドレスと token を読む。
 - 担当者がポリシーの調整の画面で保存すると、Zuke server が、ホストへの導入の画面に、`policies` も書いた実行の設定を表示する。担当者は、ホストの実行の設定を置き換える。
+- Zuke server は、この文書の全ての field を出力する。担当者は、実行の設定を変えるときに、ホストのファイルではなく、ポリシーの調整の画面で変える。Zuke server が出力した実行の設定で置き換えると、ホストのファイルに手で書いた内容が消えるためである。
 
 保存先は、管理者が Zuke server に登録した一覧から選ぶ ([server.md](server.md) の「管理者が登録するもの」)。担当者が保存先の接続先を調べて書くことは無い。
 
@@ -124,7 +125,7 @@
 | `type` | 全て | `s3` (S3 互換のオブジェクトストレージ)、`remote` (ssh で届く別のホストのパス)、`local` (ホストに mount されたパス) のどれか |
 | `endpoint`、`bucket`、`prefix` | `s3` | S3 の接続先と、サービスの置き場。`endpoint` は、`https://<host>` か `https://<host>:<port>` の形で書く。`prefix` は省略できる |
 | `region`、`storage_class` | `s3` | 省略できる。storage class は、管理者が保存先を登録するときに決める |
-| `credentials_file` | `s3` | S3 の鍵を書いたファイルの path。省略すると、実行の設定と同じ directory の `<name>.credentials` を読む。Zuke server が出力する実行の設定には、`credentials_file` が無い。Zuke server は、ホストの path を知らないためである |
+| `credentials_file` | `s3` | S3 の鍵を書いたファイルの path。省略すると、実行の設定と同じ directory の `<name>.credentials` を読む。Zuke server は、担当者がポリシーの調整の画面で path を入力したポリシーにだけ、`credentials_file` を出力する。Zuke server は、ホストの path を知らないためである |
 | `host`、`path` | `remote` | ssh の接続先 (ssh の設定のファイルに書いた名前) と、サービスの置き場の directory |
 | `path` | `local` | サービスの置き場の directory |
 
@@ -169,8 +170,9 @@
 
 - Zuke server の token は、実行の設定に直接書く。Zuke server が、token を書き込んだ実行の設定を出力するので、担当者は token のためのファイルを別に作らなくてよい。
 - 実行の設定は、所有者だけが読める権限にする。token が書いてあるためである。
-- `zuke` は、Zuke server に実行の設定の写しを送るときに、token と、`before[].env` の値を取り除く。`before[].command` は、そのまま送る。コピーの前のコマンドに渡す秘密は、`command` ではなく `env` に書く。
-- 保存先の鍵は、実行の設定には書かず、別のファイルに書く。担当者は、管理者から受け取った鍵を、実行の設定と同じ directory の `<保存先の名前>.credentials` に、所有者だけが読める権限で置く。別の場所に置くときは、`credentials_file` に絶対 path を書く。
+- コピーの前のコマンドが使う秘密は、実行の設定に書かず、ホストのファイル (`~/.pgpass` や、コマンドが読む script) に置く。担当者は、`before[]` を Zuke server の画面で入力し、Zuke server は、入力された値を保存する。秘密を入力すると、Zuke server の DB を読めた人に、秘密が渡る。
+- `zuke` は、Zuke server に実行の設定の写しを送るときに、token と、`before[].env` の値を取り除く。担当者がホストのファイルに手で書いた値を、Zuke server に送らないためである。`before[].command` は、そのまま送る。
+- 保存先の鍵は、実行の設定には書かず、別のファイルに書く。担当者は、管理者から受け取った鍵を、実行の設定と同じ directory の `<保存先の名前>.credentials` に、所有者だけが読める権限で置く。別の場所に置くときは、ポリシーの調整の画面で、鍵のファイルの絶対 path を入力する。
 - Zuke server は、保存先の鍵を保存しない。鍵は、管理者が保存先の側で発行して、担当者に渡す。
 - S3 の鍵のファイルは、AWS の credentials のファイルと同じ形式で書く。`zuke` が無くても、同じファイルを他の S3 の client に渡して使える。`zuke` は、profile `default` の鍵を使う。ホストの環境変数で、別の profile に変わらないようにするためである。
 

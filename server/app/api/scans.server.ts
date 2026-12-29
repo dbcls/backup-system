@@ -81,7 +81,7 @@ let storingNow = 0
 const TOO_MANY = "the scan result has more directories than the Zuke server accepts"
 const TOO_LARGE = "the scan result is larger than the Zuke server accepts"
 
-/** Rows written in one statement. A row has ten values, and a statement takes 65,535. */
+/** Rows written in one statement. A row has twelve values, and a statement takes 65,535. */
 const BATCH = 1000
 
 export type StoredScan = "stored" | "kept"
