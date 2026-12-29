@@ -1,4 +1,4 @@
-import { type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, useId } from "react"
+import { type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, useId } from "react"
 
 import { cn } from "./cn"
 import { Icon } from "./icons"
@@ -14,9 +14,13 @@ type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "className" | 
   error?: string | null
   /** The value is read letter by letter: an account name, a path. */
   mono?: boolean
-  /** The width of the box, by what is typed into it. */
-  width?: "short" | "long"
+  /** The width of the box, by what is typed into it. `full` takes the width of what the field is in. */
+  width?: FieldWidth
 }
+
+type FieldWidth = "narrow" | "short" | "long" | "full"
+
+const WIDTH: Record<FieldWidth, string> = { narrow: "w-36", short: "w-72", long: "w-full max-w-xl", full: "w-full" }
 
 /** A box that one line is typed into, with its label over it and its hint and its error under it. */
 export function TextField({ label, hint, error = null, mono = false, width = "long", ...rest }: TextFieldProps) {
@@ -26,7 +30,7 @@ export function TextField({ label, hint, error = null, mono = false, width = "lo
   const described = [hint !== undefined && hintId, error !== null && errorId].filter((one) => one !== false).join(" ")
 
   return (
-    <div className={cn("flex flex-col gap-1.5", width === "short" ? "w-72" : "w-full max-w-xl")}>
+    <div className={cn("flex flex-col gap-1.5", WIDTH[width])}>
       <label htmlFor={id} className={LABEL}>{label}</label>
       <input
         {...rest}
@@ -56,17 +60,20 @@ type TextAreaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "classNam
   hint?: ReactNode
   /** Why the value was refused. The box is marked as invalid while it is set. */
   error?: string | null
+  /** The value is read letter by letter: lines of `NAME=value`. */
+  mono?: boolean
+  width?: "long" | "full"
 }
 
 /** A box that several lines are typed into, with its label over it and its hint and its error under it. */
-export function TextArea({ label, hint, error = null, rows = 5, ...rest }: TextAreaProps) {
+export function TextArea({ label, hint, error = null, rows = 5, mono = false, width = "long", ...rest }: TextAreaProps) {
   const id = useId()
   const hintId = `${id}-hint`
   const errorId = `${id}-error`
   const described = [hint !== undefined && hintId, error !== null && errorId].filter((one) => one !== false).join(" ")
 
   return (
-    <div className="flex w-full max-w-xl flex-col gap-1.5">
+    <div className={cn("flex flex-col gap-1.5", WIDTH[width])}>
       <label htmlFor={id} className={LABEL}>{label}</label>
       <textarea
         {...rest}
@@ -77,6 +84,7 @@ export function TextArea({ label, hint, error = null, rows = 5, ...rest }: TextA
         className={cn(
           "rounded-button border bg-surface px-3 py-2 text-fs-body leading-relaxed text-ink",
           error !== null ? "border-critical-fg" : "border-border-soft",
+          mono && "font-mono tracking-mono",
         )}
       />
       {hint !== undefined && <p id={hintId} className={HINT}>{hint}</p>}
@@ -86,6 +94,35 @@ export function TextArea({ label, hint, error = null, rows = 5, ...rest }: TextA
           {error}
         </p>
       )}
+    </div>
+  )
+}
+
+type SelectFieldProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, "className" | "id" | "aria-describedby"> & {
+  label: string
+  /** What the choice does, under the list. */
+  hint?: ReactNode
+  width?: "narrow" | "short" | "full"
+  children: ReactNode
+}
+
+/** A list that one of a few values is chosen from, with its label over it and its hint under it. */
+export function SelectField({ label, hint, width = "short", children, ...rest }: SelectFieldProps) {
+  const id = useId()
+  const hintId = `${id}-hint`
+
+  return (
+    <div className={cn("flex flex-col gap-1.5", WIDTH[width])}>
+      <label htmlFor={id} className={LABEL}>{label}</label>
+      <select
+        {...rest}
+        id={id}
+        aria-describedby={hint === undefined ? undefined : hintId}
+        className="h-box cursor-pointer rounded-button border border-border-soft bg-surface px-2 text-fs-body text-ink"
+      >
+        {children}
+      </select>
+      {hint !== undefined && <p id={hintId} className={HINT}>{hint}</p>}
     </div>
   )
 }

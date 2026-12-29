@@ -12,7 +12,7 @@ function numbers(size: number, over: Partial<DirectoryNumbers> = {}): DirectoryN
 }
 
 function policy(id: string, over: Partial<Policy> = {}): Policy {
-  return { id, name: id, everyDays: 1, keepSnapshots: 2, destination: "d", startMinute: 0, weekday: null, slot: 1, ...over }
+  return { id, name: id, everyDays: 1, keepSnapshots: 2, destination: "d", startMinute: 0, weekday: null, slot: 1, maxRemoved: null, lockFile: "", credentialsFile: "", ...over }
 }
 
 const choice = (path: string, by: string | null): Choice => ({ host: "h", path, policy: by })
@@ -29,7 +29,7 @@ const DIRECTORIES = new Map([
 
 function estimate(over: Partial<PlanEstimateInput> & { policies?: Policy[], choices?: Choice[] }) {
   return estimatePlan({
-    plan: { policies: over.policies ?? [policy("p")], choices: over.choices ?? [choice("/s/a", "p")] },
+    plan: { policies: over.policies ?? [policy("p")], choices: over.choices ?? [choice("/s/a", "p")], commands: [] },
     scanned: [{ host: "h", path: "/s" }],
     numbersOf: (host, path) => DIRECTORIES.get(directoryKey(host, path)),
     destinations: over.destinations ?? [destination("d")],

@@ -2,13 +2,15 @@ import type { ReactNode } from "react"
 
 import { loadConfig } from "~/config.server"
 import { getDb } from "~/db/client.server"
+import { DestinationName } from "~/destinations/views"
 import { formatNumber, formatSize } from "~/format"
-import { seenService } from "~/services/access.server"
 import { ScanUpload } from "~/plan/screen/upload"
+import { type DestinationNeed, type HostSetup, hostSetups } from "~/plan/setup.server"
+import { seenService } from "~/services/access.server"
 import { configCopyText } from "~/services/config-copy"
 import { firstConfig, scansOf, tokenOf } from "~/services/services.server"
 import { configCopiesOf } from "~/services/state.server"
-import { Card, CodeBlock, DownloadButton, EmptyNotice, Instant, Lead, Mono, SectionHeading, Table, Td, TextLink, Th, Tr } from "~/ui"
+import { Card, CodeBlock, DownloadButton, EmptyNotice, Instant, Lead, Mono, SectionHeading, Swatch, Table, Td, TextLink, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/service-setup"
 
@@ -32,6 +34,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     service.mine ? scansOf(db, service.id) : [],
     configCopiesOf(db, service.id),
   ])
+  const hosts = token === null ? [] : await hostSetups(db, service, { url: publicUrl, token })
   return {
     serviceId: service.id,
     setup: token === null
@@ -40,6 +43,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           config: firstConfig(publicUrl, service, token),
           scanByArguments: `zuke scan --server ${publicUrl} --token ${token} <directory>`,
           scans: scans.map((one) => ({ id: one.id, host: one.host, root: one.root, scannedAt: one.scannedAt.toISOString(), files: one.files, size: one.size })),
+          hosts,
         },
     copies: copies.map((one) => {
       const text = configCopyText(one.config)
@@ -65,6 +69,82 @@ function Step({ number, title, children }: { number: number, title: string, chil
 
 function Text({ children }: { children: ReactNode }) {
   return <p className="max-w-content-narrow text-fs-body-sm leading-relaxed text-ink-mid">{children}</p>
+}
+
+/** The part of a step that is for one host. The file and the lines of each host are different. */
+function ForHost({ host, children }: { host: string, children: ReactNode }) {
+  return (
+    <div role="group" aria-label={`ホスト ${host}`} className="flex min-w-0 flex-col gap-2.5">
+      <p className="text-fs-body-sm font-semibold text-ink">
+        {"ホスト "}
+        <Mono>{host}</Mono>
+      </p>
+      {children}
+    </div>
+  )
+}
+
+/** What a destination needs on the host before a policy copies to it. */
+function Need({ need }: { need: DestinationNeed }) {
+  if (need.type === "s3") {
+    return (
+      <>
+        {need.credentialsFiles.map((file) => (
+          <span key={file ?? ""} className="block">
+            {"鍵のファイル "}
+            <span className="break-all"><Mono>{file ?? `${need.name}.credentials`}</Mono></span>
+            {file === null ? " を、実行の設定と同じ directory に、所有者だけが読める権限で置きます。" : " を、所有者だけが読める権限で置きます。"}
+          </span>
+        ))}
+        <span className="block text-ink-soft">鍵は、管理者から受け取ります。頼み方は、保存先の使い方の説明にあります。</span>
+      </>
+    )
+  }
+  if (need.type === "remote") {
+    return (
+      <>
+        {"ssh の設定のファイルに "}
+        <Mono>{`Host ${need.host}`}</Mono>
+        {" を書き、サービスのアカウントが、"}
+        <Mono>{`ssh ${need.host}`}</Mono>
+        {" で、入力なしに接続できるようにします。写す先は "}
+        <span className="break-all"><Mono>{`${need.host}:${need.path}`}</Mono></span>
+        {" です。"}
+      </>
+    )
+  }
+  return (
+    <>
+      {"サービスのアカウントが、ホストに mount された "}
+      <span className="break-all"><Mono>{need.path}</Mono></span>
+      {" に書けるようにします。"}
+    </>
+  )
+}
+
+function HostFile({ under, one }: { under: string, one: HostSetup }) {
+  return (
+    <ForHost host={one.host}>
+      <CodeBlock label={`${one.host} の実行の設定`}>{one.config}</CodeBlock>
+      <div><DownloadButton href={`${under}/zuke.json?host=${encodeURIComponent(one.host)}`} download="zuke.json">zuke.json をダウンロードする</DownloadButton></div>
+      <Table caption={`${one.host} に、保存先ごとに用意するもの`}>
+        <thead>
+          <tr>
+            <Th>保存先</Th>
+            <Th>ホストに用意するもの</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {one.needs.map((need) => (
+            <Tr key={need.name}>
+              <Td nowrap><DestinationName name={need.name} label={need.label} /></Td>
+              <Td><Need need={need} /></Td>
+            </Tr>
+          ))}
+        </tbody>
+      </Table>
+    </ForHost>
+  )
 }
 
 export default function ServiceSetup({ loaderData }: Route.ComponentProps) {
@@ -134,21 +214,48 @@ export default function ServiceSetup({ loaderData }: Route.ComponentProps) {
                 {" で、scan した directory ごとに、写す間隔、残す数、保存先を選びます。"}
               </Text>
             </Step>
-            <Step number={5} title="実行の設定を置き換えて、保存先の鍵を書く">
+            <Step number={5} title="実行の設定を置き換えて、保存先ごとに用意する">
               <Text>
-                {"ポリシーを書いた実行の設定で、ホストの "}
+                {"ポリシーの調整で保存した内容から作った実行の設定で、ホストの "}
                 <Mono>zuke.json</Mono>
-                {" を置き換えます。保存先の鍵は、管理者から受け取り、実行の設定と同じ directory の "}
-                <Mono>{"<保存先の名前>.credentials"}</Mono>
-                {" に書きます。"}
+                {" を置き換えます。token が入っているので、所有者だけが読める権限にします。保存先の鍵は、実行の設定には入っていません。"}
               </Text>
+              {setup.hosts.length === 0
+                ? <EmptyNotice>ポリシーの調整で、directory にポリシーを選んで保存すると、ここに、ホストごとの実行の設定を表示します。</EmptyNotice>
+                : setup.hosts.map((one) => <HostFile key={one.host} under={under} one={one} />)}
             </Step>
             <Step number={6} title="確かめて、初回の実行を起動する">
-              <Text>ポリシーごとに、写すファイルの量を確かめてから、初回の実行を手で起動します。大きいデータでは、数日かかります。</Text>
-              <CodeBlock label="確かめるコマンドと、初回の実行のコマンド">{"zuke run --config <zuke.json の path> --policy <ポリシーの名前> --dry-run\nzuke run --config <zuke.json の path> --policy <ポリシーの名前>"}</CodeBlock>
+              <Text>ポリシーごとに、写すファイルの量を確かめてから、初回の実行を手で起動します。大きいデータでは、数日かかります。--dry-run を付けた実行は、コピーの前のコマンドを実行しません。</Text>
+              {setup.hosts.length === 0
+                ? <CodeBlock label="確かめるコマンドと、初回の実行のコマンド">{"zuke run --config <zuke.json の path> --policy <ポリシーの名前> --dry-run\nzuke run --config <zuke.json の path> --policy <ポリシーの名前>"}</CodeBlock>
+                : setup.hosts.map((one) => (
+                    <ForHost key={one.host} host={one.host}>
+                      <CodeBlock label={`${one.host} で確かめるコマンドと、初回の実行のコマンド`}>{one.commands}</CodeBlock>
+                    </ForHost>
+                  ))}
             </Step>
             <Step number={7} title="crontab に行を足す">
-              <Text>初回の実行が成功したら、crontab に、ポリシーごとの行を足します。</Text>
+              <Text>
+                {"初回の実行が成功したら、サービスのアカウントの crontab に、ポリシーごとの行を足します。行の "}
+                <Mono>{"<zuke の path>"}</Mono>
+                {" と "}
+                <Mono>{"<zuke.json の path>"}</Mono>
+                {" は、ホストの path に書き換えます。時刻は、ポリシーの調整で入力した起動する時刻で、ホストの時計の時刻です。"}
+              </Text>
+              {setup.hosts.map((one) => (
+                <ForHost key={one.host} host={one.host}>
+                  <CodeBlock label={`${one.host} の crontab の行`}>{one.crontab}</CodeBlock>
+                  <ul className="flex flex-wrap gap-x-5 gap-y-1 text-fs-body-sm text-ink-mid">
+                    {one.policies.map((policy) => (
+                      <li key={policy.name} className="inline-flex items-center gap-1.5">
+                        <Swatch series={policy.slot} />
+                        <Mono>{policy.name}</Mono>
+                        {policy.starts}
+                      </li>
+                    ))}
+                  </ul>
+                </ForHost>
+              ))}
             </Step>
           </ol>
         </Card>

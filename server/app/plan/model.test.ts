@@ -1,7 +1,7 @@
 import fc from "fast-check"
 import { describe, expect, it } from "vitest"
 
-import { type Choice, choiceMap, decidingChoice, type DirectoryNumbers, directoryKey, hostsOfPolicies, isUnderScanned, policyOf, sourcesOf, withoutRepeats } from "./model"
+import { type Choice, choiceMap, type Command, decidingChoice, type DirectoryNumbers, directoryKey, hostsOfPolicies, inRunOrder, isUnderScanned, policyOf, sourcesOf, withoutRepeats } from "./model"
 import { isAbove, parentPath } from "./paths"
 
 const HOSTS = ["h1", "h2"]
@@ -230,5 +230,35 @@ describe("hostsOfPolicies and isUnderScanned", () => {
     ["h2", "/srv", false],
   ])("says for %s:%s that it is under the scanned directory: %s", (host, at, expected) => {
     expect(isUnderScanned([{ host: "h1", path: "/srv" }], host, at)).toBe(expected)
+  })
+})
+
+describe("inRunOrder", () => {
+  const command = (id: string, of: string | null): Command => ({ id, policy: of, line: id, cwd: "", env: "", timeout: "" })
+
+  /** Policies in any order, and commands for them and for every policy. */
+  const plan = fc.shuffledSubarray(["p1", "p2", "p3", "p4"]).chain((ids) => fc.record({
+    policies: fc.constant(ids.map((id) => ({ id }))),
+    commands: fc.array(fc.constantFrom(null, ...ids), { maxLength: 20 }).map((all) => all.map((of, i) => command(`c${i}`, of))),
+  }))
+
+  it("puts the commands for every policy first and then each policy, and keeps the order in each group", () => {
+    fc.assert(fc.property(plan, ({ policies, commands }) => {
+      const before = [...commands]
+      const expected = [null, ...policies.map((one) => one.id)].flatMap((of) => commands.filter((one) => one.policy === of))
+      const ordered = inRunOrder(commands, policies)
+
+      expect(ordered).toStrictEqual(expected)
+      expect(ordered).toHaveLength(commands.length)
+      expect(new Set(ordered)).toStrictEqual(new Set(commands))
+      expect(commands).toStrictEqual(before)
+      expect(inRunOrder(ordered, policies)).toStrictEqual(ordered)
+    }))
+  })
+
+  it("puts a command of a policy that is not there last, and loses none", () => {
+    const commands = [command("a", "gone"), command("b", "p1"), command("c", null), command("d", "other")]
+
+    expect(inRunOrder(commands, [{ id: "p1" }]).map((one) => one.id)).toStrictEqual(["c", "b", "a", "d"])
   })
 })

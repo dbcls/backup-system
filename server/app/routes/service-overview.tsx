@@ -3,21 +3,26 @@ import { Link } from "react-router"
 import { getDb } from "~/db/client.server"
 import { destinationLabels } from "~/destinations/destinations.server"
 import { DestinationName } from "~/destinations/views"
+import type { ActualChange } from "~/estimate/actual"
+import { actualChanges } from "~/estimate/actual.server"
 import { durationSeconds, formatDuration, formatNumber, formatSize, snapshotInstant } from "~/format"
+import { type PairEstimate, pairEstimates } from "~/plan/overview.server"
 import { seenService } from "~/services/access.server"
 import { runLineView } from "~/services/run-lines.server"
 import { RunLinesTable } from "~/services/run-views"
 import { runsOf, summariesOf } from "~/services/state.server"
 import type { PolicyRow } from "~/services/status"
 import { RunStatusTag } from "~/services/status-view"
-import { Callout, Card, Dash, EmptyNotice, Instant, Mono, SectionHeading, Soft, Table, Tag, Td, TextLink, Th, Tr } from "~/ui"
+import { Callout, Card, Dash, EmptyNotice, Icon, Instant, Mono, SectionHeading, Soft, Table, Tag, Td, TextLink, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/service-overview"
 
 /** The runs that the overview lists. The history has them all. */
 const RUNS_SHOWN = 10
 
-function policyView(row: PolicyRow, labels: Map<string, string>) {
+function policyView(row: PolicyRow, labels: Map<string, string>, estimates: PairEstimate[], actual: ActualChange[]) {
+  // A policy that the plan does not have, or that copies no directory of the host, has no estimate.
+  const estimate = estimates.find((one) => one.host === row.host && one.policy === row.policy)
   return {
     host: row.host,
     policy: row.policy,
@@ -32,6 +37,8 @@ function policyView(row: PolicyRow, labels: Map<string, string>) {
       ? null
       : { count: row.sized.snapshotsCount, oldest: row.sized.snapshotsOldest, newest: row.sized.snapshotsNewest },
     totalBytes: row.sized === null ? null : row.sized.currentBytes + row.sized.historyBytes,
+    dailyBytes: actual.find((one) => one.host === row.host && one.policy === row.policy)?.dailyBytes ?? null,
+    estimate: estimate === undefined ? null : { totalBytes: estimate.totalBytes, dailyBytes: estimate.dailyBytes, partial: estimate.partial },
   }
 }
 
@@ -43,15 +50,17 @@ function policyView(row: PolicyRow, labels: Map<string, string>) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { service } = await seenService(request, params.id)
   const db = getDb()
-  const [summaries, runs, labels] = await Promise.all([
+  const [summaries, runs, labels, estimates, actual] = await Promise.all([
     summariesOf(db, [service]),
     runsOf(db, service.id, { offset: 0, limit: RUNS_SHOWN }),
     destinationLabels(db),
+    pairEstimates(db, service.id),
+    actualChanges(db, service.id),
   ])
   const summary = summaries.get(service.id)
   return {
     service: { id: service.id, backup: service.backup, mine: service.mine },
-    policies: (summary?.rows ?? []).map((row) => policyView(row, labels)),
+    policies: (summary?.rows ?? []).map((row) => policyView(row, labels, estimates, actual)),
     runs: runs.map((one) => runLineView(one, labels)),
     owners: service.owners.map((owner) => ({ accountName: owner.accountName, signedIn: owner.signedIn })),
   }
@@ -79,6 +88,27 @@ function Kept({ every, keep }: { every: string | null, keep: number | null }) {
 function SnapshotTime({ name }: { name: string | null }) {
   const iso = name === null ? null : snapshotInstant(name)
   return iso === null ? <Mono>{name ?? "–"}</Mono> : <Instant iso={iso} />
+}
+
+/**
+ * The estimate of the plan under a value that the runs measured. A measured
+ * value over it is said to be over it: the estimate is on the high side, so
+ * the plan no longer says what the policy holds.
+ */
+function Estimated({ bytes, measured, partial }: { bytes: number, measured: number | null, partial: boolean }) {
+  return (
+    <span className="mt-0.5 block text-fs-label text-ink-soft">
+      {`見積もり ${formatSize(Math.round(bytes))}`}
+      {/* The notes are sentences: they wrap, and do not make the column of the numbers as wide as they are. */}
+      {partial && <span className="ml-auto block w-28 whitespace-normal">scan の結果に無い directory を除く</span>}
+      {!partial && measured !== null && measured > bytes && (
+        <span className="mt-0.5 flex items-center justify-end gap-1 text-critical-fg">
+          <Icon name="triangle-alert" />
+          超えている
+        </span>
+      )}
+    </span>
+  )
 }
 
 export default function ServiceOverview({ loaderData }: Route.ComponentProps) {
@@ -117,6 +147,7 @@ export default function ServiceOverview({ loaderData }: Route.ComponentProps) {
                   <Th>最後に成功した時刻</Th>
                   <Th>残している時点</Th>
                   <Th align="right">合計の大きさ</Th>
+                  <Th align="right">1 日に変わる量</Th>
                 </tr>
               </thead>
               <tbody>
@@ -124,7 +155,7 @@ export default function ServiceOverview({ loaderData }: Route.ComponentProps) {
                   <Tr key={`${one.host}\n${one.policy}`}>
                     <Td nowrap><Mono>{one.host}</Mono></Td>
                     <Td nowrap>
-                      <span className="inline-flex items-center gap-2">
+                      <span className="flex flex-col items-start gap-1">
                         <Mono>{one.policy}</Mono>
                         {!one.inConfig && <Tag>実行の設定に無い</Tag>}
                       </span>
@@ -157,15 +188,23 @@ export default function ServiceOverview({ loaderData }: Route.ComponentProps) {
                         : (
                             <>
                               {`${formatNumber(one.snapshots.count)} 個`}
+                              {/* On two lines: the table has ten columns, and the two times on one line make it wider than the card. */}
                               <span className="mt-0.5 block text-ink-soft">
                                 <SnapshotTime name={one.snapshots.oldest} />
-                                {" 〜 "}
-                                <SnapshotTime name={one.snapshots.newest} />
+                                {" 〜"}
                               </span>
+                              <span className="block text-ink-soft"><SnapshotTime name={one.snapshots.newest} /></span>
                             </>
                           )}
                     </Td>
-                    <Td align="right">{one.totalBytes === null ? <Dash /> : formatSize(one.totalBytes)}</Td>
+                    <Td align="right">
+                      {one.totalBytes === null ? <Dash /> : formatSize(one.totalBytes)}
+                      {one.estimate !== null && <Estimated bytes={one.estimate.totalBytes} measured={one.totalBytes} partial={one.estimate.partial} />}
+                    </Td>
+                    <Td align="right">
+                      {one.dailyBytes === null ? <Dash /> : formatSize(Math.round(one.dailyBytes))}
+                      {one.estimate !== null && <Estimated bytes={one.estimate.dailyBytes} measured={one.dailyBytes} partial={one.estimate.partial} />}
+                    </Td>
                   </Tr>
                 ))}
               </tbody>

@@ -13,7 +13,7 @@ import { getDb } from "~/db/client.server"
 import { createDestination, setDestinationClosed } from "~/destinations/destinations.server"
 
 import { ADMIN, closeDatabase, makeAdmin, OWNER_A, OWNER_B, type Person, removeEverythingOfTheTests, signIn } from "./_people"
-import { register, serviceIdOf, tab } from "./_screens"
+import { register, sendRun, serviceIdOf, shownConfig, tab } from "./_screens"
 
 const GIB = 1024 ** 3
 const TIB = 1024 ** 4
@@ -600,4 +600,638 @@ test("a policy that copies a directory of one host cannot be chosen for a direct
   // Taking the choice away frees the policy for the other host.
   await choice(page, "e2e-host-a の /data/a/alpha").selectOption("")
   await expect(option("e2e-host-b の /data/b", "daily")).toBeEnabled()
+})
+
+const commandRow = (page: Page, n: number): Locator => page.getByRole("group", { name: `コピーの前のコマンド (${n} 行目)`, exact: true })
+const commandRows = (page: Page): Locator => page.getByRole("group", { name: /^コピーの前のコマンド \(\d+ 行目\)$/ })
+const lineOf = (page: Page, n: number): Locator => commandRow(page, n).getByLabel("コマンド", { exact: true })
+const whenOf = (page: Page, n: number): Locator => commandRow(page, n).getByLabel("実行するとき", { exact: true })
+const cwdOf = (page: Page, n: number): Locator => commandRow(page, n).getByLabel("実行する directory", { exact: true })
+const timeoutOf = (page: Page, n: number): Locator => commandRow(page, n).getByLabel("待つ時間の上限", { exact: true })
+const envOf = (page: Page, n: number): Locator => commandRow(page, n).getByLabel("環境変数", { exact: true })
+const addCommand = (page: Page): Locator => page.getByRole("button", { name: "コマンドを足す", exact: true })
+const up = (page: Page, n: number): Locator => page.getByRole("button", { name: `上へ (${n} 行目のコマンド)`, exact: true })
+const down = (page: Page, n: number): Locator => page.getByRole("button", { name: `下へ (${n} 行目のコマンド)`, exact: true })
+/** The reasons that the card of the save button lists. */
+const reasons = (page: Page): Locator => page.getByText("次の内容は、保存できません。").locator("xpath=following-sibling::ul/li")
+
+const detailButton = (page: Page, n: number): Locator => page.getByRole("button", { name: `詳しい設定 (${n} 行目のポリシー)`, exact: true })
+const details = (page: Page, policy: string): Locator => page.getByRole("group", { name: `${policy} の詳しい設定`, exact: true })
+const maxRemovedOf = (page: Page, policy: string): Locator => details(page, policy).getByLabel("消えるファイルの上限 (%)", { exact: true })
+const lockOf = (page: Page, policy: string): Locator => details(page, policy).getByLabel("lock のファイル", { exact: true })
+const keyOf = (page: Page, policy: string): Locator => details(page, policy).getByLabel("鍵のファイル", { exact: true })
+
+async function seedS3Destination(name: string, label: string): Promise<void> {
+  await createDestination(getDb(), ADMIN, {
+    name,
+    label,
+    place: { type: "s3", endpoint: "https://s3.example.org", bucket: "e2e-bucket", prefix: null, region: null, storageClass: null },
+    capacityBytes: 1000 * TIB,
+    prices: { source: "manual", storageYenPerTibMonth: 1000, restoreYenPerTib: 500 },
+    description: "",
+  })
+}
+
+interface ShownHostConfig {
+  service: { id: string, label: string }
+  server: { url: string, token: string }
+  before?: { command: string[] }[]
+  policies: {
+    name: string
+    max_removed?: string
+    lock_file?: string
+    before?: { command: string[] }[]
+    sources: { name: string, path: string }[]
+  }[]
+}
+
+const hostGroup = (page: Page, host: string): Locator => page.getByRole("group", { name: `ホスト ${host}`, exact: true })
+
+/** The configuration file of a host, as the setup screen shows it. */
+async function shownHostConfig(page: Page, host: string): Promise<ShownHostConfig> {
+  const region = page.getByRole("region", { name: `${host} の実行の設定`, exact: true })
+  await expect(region).toBeVisible()
+  return JSON.parse(await region.textContent() ?? "") as ShownHostConfig
+}
+
+test("a new command starts empty and blocks the save until a line is typed, and a pipe that can hide a failure is cautioned", async ({ browser, baseURL }) => {
+  const { page } = await planPage(browser, baseURL, tree())
+  await expect(commandRows(page)).toHaveCount(0)
+  await addCommand(page).click()
+
+  await expect(commandRows(page)).toHaveCount(1)
+  await expect(lineOf(page, 1)).toHaveValue("")
+  await expect(cwdOf(page, 1)).toHaveValue("")
+  await expect(timeoutOf(page, 1)).toHaveValue("")
+  await expect(envOf(page, 1)).toHaveValue("")
+  await expect(whenOf(page, 1).locator("option:checked")).toHaveText("全てのポリシー")
+  await expect(saveButton(page)).toBeDisabled()
+  await expect(reasons(page)).toHaveText(["コピーの前のコマンド (1 行目): コマンドを入力してください。要らない行は、消してください。"])
+  await expect(commandRow(page, 1).getByRole("alert")).toContainText("コマンドを入力してください。")
+
+  // Spaces alone are no command.
+  await lineOf(page, 1).fill("   ")
+  await expect(saveButton(page)).toBeDisabled()
+
+  await lineOf(page, 1).fill("echo ok")
+  await expect(saveButton(page)).toBeEnabled()
+  await expect(reasons(page)).toHaveCount(0)
+  await expect(commandRow(page, 1).getByRole("alert")).toHaveCount(0)
+
+  const caution = commandRow(page, 1).getByText(/^pipe \(\|\)/)
+  await expect(caution).toHaveCount(0)
+  for (const [line, shown] of [
+    ["pg_dump mydb | gzip > /tmp/d.gz", true],
+    ["a|b", true],
+    ["test -f x || echo no", false],
+    ["a || b | c", true],
+    ["set -o pipefail; a | b", false],
+    ["echo 1 >| /tmp/f", false],
+  ] as const) {
+    await lineOf(page, 1).fill(line)
+    await expect(caution, line).toHaveCount(shown ? 1 : 0)
+    // A caution does not stop the save.
+    await expect(saveButton(page)).toBeEnabled()
+  }
+})
+
+test("a command moves behind the commands for every policy when a policy is chosen, and moves only inside its group", async ({ browser, baseURL }) => {
+  const { page } = await planPage(browser, baseURL, tree())
+  for (const [n, line] of ["first", "second", "third", "fourth"].entries()) {
+    await addCommand(page).click()
+    await lineOf(page, n + 1).fill(line)
+  }
+  await cwdOf(page, 1).fill("/srv/first")
+  await timeoutOf(page, 1).fill("5m")
+  await envOf(page, 1).fill("WHO=first")
+
+  const lines = async (): Promise<string[]> => {
+    const count = await commandRows(page).count()
+    return Promise.all(Array.from({ length: count }, (_, n) => lineOf(page, n + 1).inputValue()))
+  }
+
+  // The policy that comes later in the table is chosen first.
+  await whenOf(page, 1).selectOption({ label: "weekly" })
+  expect(await lines()).toStrictEqual(["second", "third", "fourth", "first"])
+  await whenOf(page, 2).selectOption({ label: "daily" })
+  expect(await lines()).toStrictEqual(["second", "fourth", "third", "first"])
+  await expect(whenOf(page, 3).locator("option:checked")).toHaveText("daily")
+  await expect(whenOf(page, 4).locator("option:checked")).toHaveText("weekly")
+  // The other values went with their command.
+  await expect(cwdOf(page, 4)).toHaveValue("/srv/first")
+  await expect(timeoutOf(page, 4)).toHaveValue("5m")
+  await expect(envOf(page, 4)).toHaveValue("WHO=first")
+  await expect(cwdOf(page, 1)).toHaveValue("")
+
+  // Groups: rows 1 and 2 for every policy, row 3 of daily, row 4 of weekly.
+  await expect(up(page, 1)).toBeDisabled()
+  await expect(down(page, 1)).toBeEnabled()
+  await expect(up(page, 2)).toBeEnabled()
+  await expect(down(page, 2)).toBeDisabled()
+  for (const n of [3, 4]) {
+    await expect(up(page, n)).toBeDisabled()
+    await expect(down(page, n)).toBeDisabled()
+  }
+
+  await down(page, 1).click()
+  expect(await lines()).toStrictEqual(["fourth", "second", "third", "first"])
+  await up(page, 2).click()
+  expect(await lines()).toStrictEqual(["second", "fourth", "third", "first"])
+
+  await whenOf(page, 4).selectOption({ label: "daily" })
+  // It keeps its place among the commands as they were before the choice, which is after the other command of daily.
+  expect(await lines()).toStrictEqual(["second", "fourth", "third", "first"])
+  await up(page, 4).click()
+  expect(await lines()).toStrictEqual(["second", "fourth", "first", "third"])
+  await expect(cwdOf(page, 3)).toHaveValue("/srv/first")
+  await expect(envOf(page, 3)).toHaveValue("WHO=first")
+  await expect(cwdOf(page, 4)).toHaveValue("")
+
+  // The order of the policies decides the order of their groups, not the order of the choices.
+  await whenOf(page, 3).selectOption({ label: "monthly" })
+  await whenOf(page, 3).selectOption({ label: "weekly" })
+  expect(await lines()).toStrictEqual(["second", "fourth", "third", "first"])
+
+  await page.getByRole("button", { name: "消す (2 行目のコマンド)", exact: true }).click()
+  expect(await lines()).toStrictEqual(["second", "third", "first"])
+})
+
+test("a wrong directory, time limit or environment of a command blocks the save until it is fixed", async ({ browser, baseURL }) => {
+  const { page } = await planPage(browser, baseURL, tree())
+  await addCommand(page).click()
+  await lineOf(page, 1).fill("echo ok")
+  await expect(saveButton(page)).toBeEnabled()
+
+  const refused = async (box: Locator, wrong: string, right: string, reason: RegExp) => {
+    await box.fill(wrong)
+    await expect(saveButton(page), wrong).toBeDisabled()
+    await expect(reasons(page), wrong).toHaveCount(1)
+    await expect(reasons(page), wrong).toHaveText(reason)
+    await expect(commandRow(page, 1).getByRole("alert"), wrong).toHaveText(reason)
+    await expect(box).toHaveAttribute("aria-invalid", "true")
+    await box.fill(right)
+    await expect(saveButton(page), right).toBeEnabled()
+    await expect(commandRow(page, 1).getByRole("alert")).toHaveCount(0)
+  }
+
+  for (const wrong of ["srv/dump", "./dump", "~/dump", " /srv"]) {
+    await refused(cwdOf(page, 1), wrong, "/srv/dump", /実行する directory は、\/ で始まる path/)
+  }
+  for (const wrong of ["90x", "0s", "0h0m", "30", "1.5h", "-1h", "h"]) {
+    await refused(timeoutOf(page, 1), wrong, "1h30m", /待つ時間の上限は/)
+  }
+  for (const wrong of ["A B=1", "1A=1", "A", "=1", "A-B=1", " A=1"]) {
+    await refused(envOf(page, 1), wrong, "A=1", /名前=値 の形で入力してください。/)
+  }
+  await refused(envOf(page, 1), "A=1\nA=2", "A=1\nB=2", /環境変数 A が重なっています。/)
+
+  // An empty value, a value with `=` and blank lines are fine.
+  await envOf(page, 1).fill("A=\n\nB=x=y\n")
+  await expect(saveButton(page)).toBeEnabled()
+  await cwdOf(page, 1).fill("")
+  await timeoutOf(page, 1).fill("")
+  await expect(saveButton(page)).toBeEnabled()
+})
+
+test("the detailed settings open and close, and the key file is asked only for an S3 destination", async ({ browser, baseURL }) => {
+  await seedDestination("e2e-local", "e2e の local")
+  await seedS3Destination("e2e-s3", "e2e の s3")
+  const { page } = await planPage(browser, baseURL, tree())
+
+  await expect(detailButton(page, 1)).toHaveAttribute("aria-expanded", "false")
+  await expect(details(page, "daily")).toHaveCount(0)
+  await detailButton(page, 1).click()
+  await expect(detailButton(page, 1)).toHaveAttribute("aria-expanded", "true")
+  await expect(details(page, "daily")).toBeVisible()
+  await expect(details(page, "weekly")).toHaveCount(0)
+  await expect(keyOf(page, "daily")).toHaveCount(0)
+  await detailButton(page, 1).click()
+  await expect(detailButton(page, 1)).toHaveAttribute("aria-expanded", "false")
+  await expect(details(page, "daily")).toHaveCount(0)
+  await expect(page.getByText("変えています")).toHaveCount(0)
+
+  await detailButton(page, 1).click()
+  await field(page, "daily の保存先").selectOption("e2e-local")
+  await expect(keyOf(page, "daily")).toHaveCount(0)
+  await field(page, "daily の保存先").selectOption("e2e-s3")
+  await expect(keyOf(page, "daily")).toBeVisible()
+  await keyOf(page, "daily").fill("keys/s3")
+  await expect(saveButton(page)).toBeDisabled()
+  await expect(reasons(page)).toHaveText(["daily: 鍵のファイルは、/ で始まる path で入力してください。"])
+  await keyOf(page, "daily").fill("/etc/zuke/s3.credentials")
+  await expect(saveButton(page)).toBeEnabled()
+
+  await detailButton(page, 1).click()
+  await expect(page.getByText("変えています")).toHaveCount(1)
+
+  // The typed file goes away with the S3 destination, so the row has nothing that was changed.
+  await field(page, "daily の保存先").selectOption("e2e-local")
+  await expect(page.getByText("変えています")).toHaveCount(0)
+  await field(page, "daily の保存先").selectOption("e2e-s3")
+  await detailButton(page, 1).click()
+  await expect(keyOf(page, "daily")).toHaveValue("")
+})
+
+test("the limit of removed files takes whole numbers from 0 to 100, and the lock file takes an absolute path", async ({ browser, baseURL }) => {
+  await seedDestinations()
+  const { page, id } = await planPage(browser, baseURL, tree())
+  await field(page, "daily の保存先").selectOption("e2e-one")
+  await choose(page, "/data/e2e/alpha", "daily")
+  await detailButton(page, 1).click()
+  const box = maxRemovedOf(page, "daily")
+
+  for (const wrong of ["101", "-1", "1.5"]) {
+    // Typed key by key, as an owner types it.
+    await box.fill("")
+    await box.pressSequentially(wrong)
+    await expect(box).toHaveValue(wrong)
+    await expect(saveButton(page), wrong).toBeDisabled()
+    await expect(reasons(page), wrong).toHaveText(["daily: 消えるファイルの上限は、0 から 100 までの整数で入力してください。"])
+    await expect(details(page, "daily").getByRole("alert")).toContainText("0 から 100 までの整数")
+  }
+  for (const right of ["100", "", "0"]) {
+    await box.fill(right)
+    await expect(box).toHaveValue(right)
+    await expect(saveButton(page), right).toBeEnabled()
+  }
+
+  await lockOf(page, "daily").fill("run/daily.lock")
+  await expect(saveButton(page)).toBeDisabled()
+  await expect(reasons(page)).toHaveText(["daily: lock のファイルは、/ で始まる path で入力してください。"])
+  await lockOf(page, "daily").fill("")
+  await expect(saveButton(page)).toBeEnabled()
+
+  // 0 is a value of its own and not an empty box.
+  await save(page, id)
+  expect((await shownHostConfig(page, "e2e-host")).policies[0]?.max_removed).toBe("0%")
+  await openPlan(page, id)
+  await expect(maxRemovedOf(page, "daily")).toHaveValue("0")
+})
+
+test("a saved plan with commands and detailed settings is written in the file of the host and read back as typed", async ({ browser, baseURL }) => {
+  await seedDestinations()
+  const { page, id } = await planPage(browser, baseURL, tree())
+  await page.goto(`/services/${id}/setup`)
+  await expect(page.getByText("ポリシーの調整で、directory にポリシーを選んで保存すると、ここに、ホストごとの実行の設定を表示します。")).toBeVisible()
+  await expect(page.getByRole("group", { name: /^ホスト / })).toHaveCount(0)
+  await openPlan(page, id)
+
+  await field(page, "daily の保存先").selectOption("e2e-one")
+  await field(page, "daily の起動する時刻").fill("03:40")
+  await field(page, "daily の残す snapshot の数").fill("14")
+  await choose(page, "/data/e2e/alpha", "daily")
+  await detailButton(page, 1).click()
+  await maxRemovedOf(page, "daily").fill("20")
+  await lockOf(page, "daily").fill("/var/lock/e2e daily.lock")
+
+  await addCommand(page).click()
+  await lineOf(page, 1).fill("echo for every policy")
+  await addCommand(page).click()
+  await lineOf(page, 2).fill("pg_dump -Fc mydb > /data/e2e/alpha/mydb.dump")
+  await whenOf(page, 2).selectOption({ label: "daily" })
+  await cwdOf(page, 2).fill("/data/e2e/alpha")
+  await timeoutOf(page, 2).fill("2h30m")
+  await envOf(page, 2).fill("TZ=Asia/Tokyo\nPGOPTIONS=-c statement_timeout=0")
+  await save(page, id)
+
+  const config = await shownHostConfig(page, "e2e-host")
+  expect(config).toStrictEqual({
+    service: { id, label: "e2e の調整" },
+    server: { url: expect.any(String) as unknown, token: expect.any(String) as unknown },
+    before: [{ command: ["/bin/sh", "-c", "echo for every policy"] }],
+    policies: [{
+      name: "daily",
+      every: "1d",
+      keep_snapshots: 14,
+      max_removed: "20%",
+      lock_file: "/var/lock/e2e daily.lock",
+      before: [{
+        command: ["/bin/sh", "-c", "pg_dump -Fc mydb > /data/e2e/alpha/mydb.dump"],
+        cwd: "/data/e2e/alpha",
+        env: { TZ: "Asia/Tokyo", PGOPTIONS: "-c statement_timeout=0" },
+        timeout: "2h30m",
+      }],
+      sources: [{ name: "alpha", path: "/data/e2e/alpha" }],
+      destination: { name: "e2e-one", type: "local", path: `/mnt/e2e/${id}` },
+    }],
+  })
+  await expect(page.getByRole("region", { name: "e2e-host の crontab の行", exact: true }))
+    .toHaveText("40 3 * * * <zuke の path> run --config <zuke.json の path> --policy daily")
+  await expect(page.getByRole("region", { name: "e2e-host で確かめるコマンドと、初回の実行のコマンド", exact: true }))
+    .toHaveText("zuke run --config <zuke.json の path> --policy daily --dry-run\nzuke run --config <zuke.json の path> --policy daily", { useInnerText: true })
+  await expect(hostGroup(page, "e2e-host").getByRole("table", { name: "e2e-host に、保存先ごとに用意するもの" })).toContainText(`/mnt/e2e/${id}`)
+  await expect(hostGroup(page, "e2e-host").getByRole("link", { name: "zuke.json をダウンロードする" }).first())
+    .toHaveAttribute("href", `/services/${id}/zuke.json?host=e2e-host`)
+
+  await openPlan(page, id)
+  await expect(commandRows(page)).toHaveCount(2)
+  await expect(lineOf(page, 1)).toHaveValue("echo for every policy")
+  await expect(whenOf(page, 1).locator("option:checked")).toHaveText("全てのポリシー")
+  await expect(cwdOf(page, 1)).toHaveValue("")
+  await expect(timeoutOf(page, 1)).toHaveValue("")
+  await expect(envOf(page, 1)).toHaveValue("")
+  await expect(lineOf(page, 2)).toHaveValue("pg_dump -Fc mydb > /data/e2e/alpha/mydb.dump")
+  await expect(whenOf(page, 2).locator("option:checked")).toHaveText("daily")
+  await expect(cwdOf(page, 2)).toHaveValue("/data/e2e/alpha")
+  await expect(timeoutOf(page, 2)).toHaveValue("2h30m")
+  await expect(envOf(page, 2)).toHaveValue("TZ=Asia/Tokyo\nPGOPTIONS=-c statement_timeout=0")
+  await expect(detailButton(page, 1)).toHaveAttribute("aria-expanded", "true")
+  await expect(detailButton(page, 2)).toHaveAttribute("aria-expanded", "false")
+  await expect(maxRemovedOf(page, "daily")).toHaveValue("20")
+  await expect(lockOf(page, "daily")).toHaveValue("/var/lock/e2e daily.lock")
+  await expect(saveButton(page)).toBeEnabled()
+  await expect(page.getByText("保存していない変更があります。")).toHaveCount(0)
+})
+
+test("a command line with quotes, backslashes and markup is in the downloaded file exactly as typed", async ({ browser, baseURL }) => {
+  await seedDestinations()
+  const { page, id } = await planPage(browser, baseURL, tree())
+  await field(page, "daily の保存先").selectOption("e2e-one")
+  await choose(page, "/data/e2e/alpha", "daily")
+  const every = `  printf '%s\\n' "a\\b" 'it''s' <in >out 2>&1 && echo "$HOME" \${X:-y} \`id\` # \\  `
+  const one = `echo "</pre></script><b>&amp;&lt;</b>" 'バックアップ 🗄 ｱ\u3000全角' \\u0041 {"k":"v"}; echo %s \\`
+  await addCommand(page).click()
+  await lineOf(page, 1).fill(every)
+  await addCommand(page).click()
+  await lineOf(page, 2).fill(one)
+  await whenOf(page, 2).selectOption({ label: "daily" })
+  await save(page, id)
+
+  const answer = await page.request.get(`/services/${id}/zuke.json?host=e2e-host`)
+  expect(answer.status()).toBe(200)
+  expect(answer.headers()["cache-control"]).toContain("no-store")
+  const file = await answer.json() as ShownHostConfig
+  expect(file.before).toStrictEqual([{ command: ["/bin/sh", "-c", every] }])
+  expect(file.policies[0]?.before).toStrictEqual([{ command: ["/bin/sh", "-c", one] }])
+  expect(await shownHostConfig(page, "e2e-host")).toStrictEqual(file)
+
+  await openPlan(page, id)
+  await expect(lineOf(page, 1)).toHaveValue(every)
+  await expect(lineOf(page, 2)).toHaveValue(one)
+  await expect(page.getByText("保存していない変更があります。")).toHaveCount(0)
+})
+
+test("a plan of two hosts gives each host a file with its own policy and the commands for every policy", async ({ browser, baseURL }) => {
+  await seedDestinations()
+  const { page, id } = await planPage(browser, baseURL, tree("e2e-host-a", "/data/a"), tree("e2e-host-b", "/data/b"))
+  await field(page, "daily の保存先").selectOption("e2e-one")
+  await field(page, "weekly の保存先").selectOption("e2e-two")
+  await choose(page, "e2e-host-a の /data/a/alpha", "daily")
+  await choose(page, "e2e-host-b の /data/b/beta", "weekly")
+  await addCommand(page).click()
+  await lineOf(page, 1).fill("echo everywhere")
+  await addCommand(page).click()
+  await lineOf(page, 2).fill("echo only-b")
+  await whenOf(page, 2).selectOption({ label: "weekly" })
+  await save(page, id)
+
+  await expect(hostGroup(page, "e2e-host-a").first()).toBeVisible()
+  const names = await page.getByRole("group", { name: /^ホスト / }).evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")))
+  expect([...new Set(names)]).toStrictEqual(["ホスト e2e-host-a", "ホスト e2e-host-b"])
+  // Steps 5, 6 and 7 each have the group of each host.
+  expect(names).toHaveLength(6)
+
+  const a = await shownHostConfig(page, "e2e-host-a")
+  const b = await shownHostConfig(page, "e2e-host-b")
+  expect(a.policies.map((one) => one.name)).toStrictEqual(["daily"])
+  expect(b.policies.map((one) => one.name)).toStrictEqual(["weekly"])
+  expect(a.policies[0]?.sources).toStrictEqual([{ name: "alpha", path: "/data/a/alpha" }])
+  expect(b.policies[0]?.sources).toStrictEqual([{ name: "beta", path: "/data/b/beta" }])
+  for (const file of [a, b]) expect(file.before).toStrictEqual([{ command: ["/bin/sh", "-c", "echo everywhere"] }])
+  expect(a.policies[0]?.before).toBeUndefined()
+  expect(b.policies[0]?.before).toStrictEqual([{ command: ["/bin/sh", "-c", "echo only-b"] }])
+  await expect(page.getByRole("region", { name: "e2e-host-a の crontab の行", exact: true })).not.toContainText("weekly")
+  await expect(page.getByRole("region", { name: "e2e-host-b の crontab の行", exact: true })).not.toContainText("daily")
+
+  for (const [host, file] of [["e2e-host-a", a], ["e2e-host-b", b]] as const) {
+    const answer = await page.request.get(`/services/${id}/zuke.json?host=${host}`)
+    expect(await answer.json()).toStrictEqual(file)
+  }
+  for (const host of ["e2e-host", "e2e-host-c", "", "E2E-HOST-A", "%00"]) {
+    expect((await page.request.get(`/services/${id}/zuke.json?host=${host}`)).status(), host).toBe(404)
+  }
+  const first = await page.request.get(`/services/${id}/zuke.json`)
+  expect(first.status()).toBe(200)
+  const firstFile = await first.json() as Partial<ShownHostConfig>
+  expect(firstFile.service?.id).toBe(id)
+  expect(firstFile.policies).toBeUndefined()
+  expect(firstFile.before).toBeUndefined()
+})
+
+test("removing a policy removes its commands, and the plan can still be saved", async ({ browser, baseURL }) => {
+  await seedDestinations()
+  const { page, id } = await planPage(browser, baseURL, tree())
+  await field(page, "daily の保存先").selectOption("e2e-one")
+  await choose(page, "/data/e2e/alpha", "daily")
+  await addCommand(page).click()
+  await lineOf(page, 1).fill("echo everywhere")
+  await addCommand(page).click()
+  await lineOf(page, 2).fill("echo of-weekly")
+  await whenOf(page, 2).selectOption({ label: "weekly" })
+  await addCommand(page).click()
+  // Every policy has no line yet, so the new command is row 2.
+  await lineOf(page, 2).fill("echo of-daily")
+  await whenOf(page, 2).selectOption({ label: "daily" })
+  await save(page, id)
+  await openPlan(page, id)
+  await expect(commandRows(page)).toHaveCount(3)
+
+  await page.getByRole("button", { name: "消す (2 行目のポリシー)", exact: true }).click()
+  await expect(commandRows(page)).toHaveCount(2)
+  await expect(lineOf(page, 1)).toHaveValue("echo everywhere")
+  await expect(lineOf(page, 2)).toHaveValue("echo of-daily")
+  await expect(whenOf(page, 2).locator("option")).toHaveText(["全てのポリシー", "daily", "monthly"])
+  await expect(saveButton(page)).toBeEnabled()
+  await save(page, id)
+
+  await openPlan(page, id)
+  await expect(commandRows(page)).toHaveCount(2)
+  await expect(lineOf(page, 2)).toHaveValue("echo of-daily")
+  await expect(whenOf(page, 2).locator("option:checked")).toHaveText("daily")
+})
+
+test("an administrator who is no owner is given neither the files of the hosts nor the token", async ({ browser, baseURL }) => {
+  await seedDestinations()
+  const { page: owner, id } = await planPage(browser, baseURL, tree())
+  await field(owner, "daily の保存先").selectOption("e2e-one")
+  await choose(owner, "/data/e2e/alpha", "daily")
+  await addCommand(owner).click()
+  await lineOf(owner, 1).fill("echo e2e-command-of-the-owner")
+  await save(owner, id)
+  const { token } = (await shownHostConfig(owner, "e2e-host")).server
+  expect(token.length).toBeGreaterThan(10)
+
+  await makeAdmin(ADMIN)
+  const admin = await signedIn(browser, ADMIN, baseURL)
+  for (const query of ["?host=e2e-host", "", "?host=no-such-host"]) {
+    const answer = await admin.request.get(`/services/${id}/zuke.json${query}`, { maxRedirects: 0 })
+    expect(answer.status(), query).toBe(403)
+    expect(await answer.text()).not.toContain(token)
+  }
+  expect((await admin.goto(`/services/${id}/setup`))?.status()).toBe(200)
+  await expect(admin.getByRole("heading", { name: "ホストから届いた実行の設定の写し" })).toBeVisible()
+  await expect(admin.getByRole("group", { name: /^ホスト / })).toHaveCount(0)
+  // The whole document, which has the data that the script reads too.
+  const document = await admin.content()
+  expect(document).not.toContain(token)
+  expect(document).not.toContain("e2e-command-of-the-owner")
+  const data = await admin.request.get(`/services/${id}/setup.data`)
+  expect(await data.text()).not.toContain(token)
+
+  const other = await signedIn(browser, OWNER_B, baseURL)
+  expect((await other.request.get(`/services/${id}/zuke.json?host=e2e-host`, { maxRedirects: 0 })).status()).toBe(404)
+})
+
+test("the overview shows the estimates of the saved plan under what a run measured", async ({ browser, baseURL }) => {
+  await seedDestinations()
+  const { page, id } = await planPage(browser, baseURL, tree())
+  await field(page, "daily の保存先").selectOption("e2e-one")
+  await choose(page, "/data/e2e/alpha", "daily")
+  // What the screen of the policies estimates for a day.
+  const note = await page.getByText(/^写す大きさ 4\.00 TiB、1 日に変わる量/).innerText()
+  const daily = /1 日に変わる量 ([\d.,]+ \S+)/.exec(note)?.[1] ?? "no estimate"
+  await save(page, id)
+
+  await sendRun(page, await shownConfig(page), { id: randomUUID(), destination: "e2e-one", currentBytes: GIB, historyBytes: 0 })
+  await page.goto(`/services/${id}`)
+  const table = page.getByRole("table", { name: "ポリシーごとの状況" })
+  await expect(table.getByRole("columnheader", { name: "1 日に変わる量" })).toBeVisible()
+  const cells = table.getByRole("row").filter({ hasText: "e2e-host" }).getByRole("cell")
+  await expect(cells.nth(8)).toContainText(/見積もり [\d.,]+ TiB/)
+  await expect(cells.nth(9)).toContainText(`見積もり ${daily}`)
+  await expect(cells.nth(9)).not.toContainText("超えている")
+})
+
+test("a plan with commands and open detailed settings runs under the Content-Security-Policy with nothing refused", async ({ browser, baseURL }) => {
+  await seedS3Destination("e2e-s3", "e2e の s3")
+  const page = await signedIn(browser, OWNER_A, baseURL)
+  const refused: string[] = []
+  page.on("console", (message) => {
+    if (message.type() === "error") refused.push(message.text())
+  })
+  page.on("pageerror", (error) => refused.push(String(error)))
+  await register(page, "e2e の policy")
+  const id = serviceIdOf(page)
+  await seedScan(id, tree())
+
+  await openPlan(page, id)
+  await field(page, "daily の保存先").selectOption("e2e-s3")
+  await choose(page, "/data/e2e/alpha", "daily")
+  await detailButton(page, 1).click()
+  await keyOf(page, "daily").fill("/etc/zuke/key")
+  await addCommand(page).click()
+  await expect(commandRow(page, 1).getByRole("alert")).toBeVisible()
+  await lineOf(page, 1).fill("a | b")
+  await expect(commandRow(page, 1).getByText(/^pipe \(\|\)/)).toBeVisible()
+  await expect(page.locator("[style]")).toHaveCount(0)
+  await save(page, id)
+
+  await page.waitForLoadState("networkidle")
+  await expect(page.getByRole("region", { name: "e2e-host の crontab の行", exact: true })).toBeVisible()
+  await expect(hostGroup(page, "e2e-host").first().getByRole("table")).toContainText("/etc/zuke/key")
+  await expect(page.locator("[style]")).toHaveCount(0)
+
+  const response = await page.goto(`/services/${id}/plan`)
+  expect(response?.headers()["content-security-policy"]).toContain("style-src 'self';")
+  await page.waitForLoadState("networkidle")
+  // The values of a saved plan are drawn by the server and then by the script.
+  await expect(details(page, "daily")).toBeVisible()
+  await expect(page.locator("[style]")).toHaveCount(0)
+  await page.goto(`/services/${id}`)
+  await page.waitForLoadState("networkidle")
+
+  expect(refused).toStrictEqual([])
+})
+
+test("a row with a refused value that the owner tried to close stays open when the value is fixed", async ({ browser, baseURL }) => {
+  const { page } = await planPage(browser, baseURL, tree())
+  await detailButton(page, 1).click()
+  await maxRemovedOf(page, "daily").fill("101")
+  // The row stays open for the refused value, and the button says so.
+  await detailButton(page, 1).click()
+  await expect(detailButton(page, 1)).toHaveAttribute("aria-expanded", "true")
+  await maxRemovedOf(page, "daily").fill("10")
+
+  // The box that the owner is typing into does not go away.
+  await expect(maxRemovedOf(page, "daily")).toBeVisible()
+})
+
+test("a new policy starts closed also after an added policy with an open row was removed", async ({ browser, baseURL }) => {
+  const { page } = await planPage(browser, baseURL, tree())
+  await page.getByRole("button", { name: "ポリシーを足す" }).click()
+  await detailButton(page, 4).click()
+  await page.getByRole("button", { name: "消す (4 行目のポリシー)", exact: true }).click()
+  await page.getByRole("button", { name: "ポリシーを足す" }).click()
+
+  await expect(detailButton(page, 4)).toHaveAttribute("aria-expanded", "false")
+})
+
+test("text that is no number in the limit of removed files is refused and not taken as an empty box", async ({ browser, baseURL }) => {
+  const { page } = await planPage(browser, baseURL, tree())
+  await detailButton(page, 1).click()
+  const box = maxRemovedOf(page, "daily")
+
+  // Each text is typed key by key into an empty box, as an owner types it.
+  for (const text of ["1e", "-", "e", "+5", "1.5", "５", "1000"]) {
+    await box.fill("")
+    await expect(saveButton(page)).toBeEnabled()
+    await box.pressSequentially(text)
+    await expect(box).toHaveValue(text)
+    await expect(saveButton(page)).toBeDisabled()
+    await expect(reasons(page)).toHaveText(["daily: 消えるファイルの上限は、0 から 100 までの整数で入力してください。"])
+  }
+
+  // A box that is emptied after a wrong text is an empty box again.
+  await box.fill("5")
+  await box.press("e")
+  await expect(saveButton(page)).toBeDisabled()
+  await box.fill("")
+  await expect(box).toHaveValue("")
+  await expect(saveButton(page)).toBeEnabled()
+  await box.fill(" 07 ")
+  await expect(saveButton(page)).toBeEnabled()
+})
+
+test("a save from a screen that read again after another owner saved is refused", async ({ browser, baseURL }) => {
+  await seedDestinations()
+  const other = scanLines("e2e-host", "/data/other", [{ path: "x", size: GIB }], GIB)
+  const { page: a, id } = await planPage(browser, baseURL, tree(), other)
+  await tab(a, "設定").click()
+  await a.getByLabel("足す人の DDBJ account の名前").fill(OWNER_B.accountName)
+  await a.getByRole("button", { name: "担当者に足す" }).click()
+  await expect(a.getByRole("status")).toContainText("担当者に足しました")
+  await openPlan(a, id)
+  await field(a, "daily の残す snapshot の数").fill("11")
+  await save(a, id)
+
+  // A opens the screen, and B saves after that.
+  await openPlan(a, id)
+  const b = await signedIn(browser, OWNER_B, baseURL)
+  await openPlan(b, id)
+  await field(b, "daily の残す snapshot の数").fill("22")
+  await save(b, id)
+
+  // Removing a scan result makes the screen of A read again: it is given the revision that B made.
+  await removeScan(a, "e2e-host", "/data/other")
+  await field(a, "daily の残す snapshot の数").fill("33")
+  await saveButton(a).click()
+  await expect(a.getByRole("alert")).toContainText("別の担当者が、先に保存しています。")
+  expect(new URL(a.url()).pathname).toBe(`/services/${id}/plan`)
+
+  await openPlan(b, id)
+  await expect(field(b, "daily の残す snapshot の数")).toHaveValue("22")
+})
+
+test("a line that writes a percent sign as a crontab does is cautioned", async ({ browser, baseURL }) => {
+  const { page } = await planPage(browser, baseURL, tree())
+  await addCommand(page).click()
+  const caution = commandRow(page, 1).getByText("crontab は % の前に")
+
+  await lineOf(page, 1).fill("pg_dump mydb > /data/$(date '+\\%Y\\%m\\%d').dump")
+  await expect(caution).toBeVisible()
+  // The line can be saved: the caution refuses nothing.
+  await expect(saveButton(page)).toBeEnabled()
+
+  await lineOf(page, 1).fill("pg_dump mydb > /data/$(date +%Y%m%d).dump")
+  await expect(caution).toHaveCount(0)
 })

@@ -43,10 +43,10 @@ async function scanned(serviceId: string, sketch: { host?: string, root?: string
   await storeScan(db, serviceId, source, createHash("sha256").update(text.join("\n")).digest("hex"), scanLimits(10_000))
 }
 
-const P: Policy = { id: "p", name: "p", everyDays: 1, keepSnapshots: 3, destination: "d1", startMinute: 60, weekday: null, slot: 1 }
+const P: Policy = { id: "p", name: "p", everyDays: 1, keepSnapshots: 3, destination: "d1", startMinute: 60, weekday: null, slot: 1, maxRemoved: null, lockFile: "", credentialsFile: "" }
 
 async function saved(serviceId: string, revision: number, policies: Policy[], choices: Choice[]) {
-  expect(await savePlan(db, BY, serviceId, revision, { policies, choices })).toStrictEqual({ saved: true })
+  expect(await savePlan(db, BY, serviceId, revision, { policies, choices, commands: [] })).toStrictEqual({ saved: true })
 }
 
 const choice = (path: string, by: string | null = "p", host = "host-a"): Choice => ({ host, path, policy: by })

@@ -17,11 +17,12 @@ import { randomUUID } from "node:crypto"
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
 
 import type { Db, Executor } from "~/db/client.server"
-import { destination, plan, planChoice, planPolicy, run, scan, scanDirectory, service } from "~/db/schema"
+import { destination, type DestinationType, plan, planChoice, planPolicy, run, scan, scanDirectory, service, type StoredCommand } from "~/db/schema"
 import type { HeldByPolicy } from "~/estimate/plan-estimate"
 import { scansOf, type ScanSummary } from "~/services/services.server"
 
-import { type Choice, directoryKey, type Plan, type Policy, withoutRepeats } from "./model"
+import type { NamedChoice } from "./config"
+import { type Choice, type Command, directoryKey, inRunOrder, type Plan, type Policy, withoutRepeats } from "./model"
 import { freeName, type PlanProblem, problemsOf, sourceNameOf } from "./names"
 import { absolutePath, cleanPath, isAbove, relativeParent, relativePath, SCANNED } from "./paths"
 import { setAside } from "./scans"
@@ -127,9 +128,7 @@ export function scanOver(scans: PlanScan[], host: string, path: string): PlanSca
   return scans.find((one) => one.asideFor === null && one.host === host && (one.root === path || isAbove(one.root, path)))
 }
 
-export interface StoredChoice extends Choice {
-  sourceName: string | null
-}
+export type StoredChoice = NamedChoice
 
 export interface StoredPlan {
   revision: number
@@ -137,6 +136,12 @@ export interface StoredPlan {
   savedByName: string
   policies: Policy[]
   choices: StoredChoice[]
+  /** In the order that they run in. */
+  commands: Command[]
+}
+
+function storedCommand(one: Command): StoredCommand {
+  return { line: one.line, cwd: one.cwd, env: one.env, timeout: one.timeout }
 }
 
 /** The plan of a service, or null when no owner saved one. */
@@ -147,6 +152,10 @@ export async function readPlan(db: Executor, serviceId: string): Promise<StoredP
     db.select().from(planPolicy).where(eq(planPolicy.serviceId, serviceId)).orderBy(asc(planPolicy.position), asc(planPolicy.id)),
     db.select().from(planChoice).where(eq(planChoice.serviceId, serviceId)).orderBy(asc(planChoice.host), sql`${planChoice.path} collate "C"`),
   ])
+  // The screen tells the commands apart by an id, which is made here: a command has no row of its own.
+  const commands = [{ policy: null, before: found.before }, ...policies.map((one) => ({ policy: one.id, before: one.before }))]
+    .flatMap(({ policy, before }) => before.map((one) => ({ ...one, policy })))
+    .map((one, index): Command => ({ id: `saved-${index + 1}`, policy: one.policy, line: one.line, cwd: one.cwd, env: one.env, timeout: one.timeout }))
   return {
     revision: found.revision,
     savedAt: found.savedAt,
@@ -160,8 +169,12 @@ export async function readPlan(db: Executor, serviceId: string): Promise<StoredP
       startMinute: one.startMinute,
       weekday: one.weekday,
       slot: one.slot,
+      maxRemoved: one.maxRemoved,
+      lockFile: one.lockFile ?? "",
+      credentialsFile: one.credentialsFile ?? "",
     })),
     choices: choices.map((one) => ({ host: one.host, path: one.path, policy: one.policyId, sourceName: one.sourceName })),
+    commands,
   }
 }
 
@@ -171,12 +184,18 @@ export type SaveOutcome =
   | { saved: false, stale: true }
   | { saved: false, stale: false, problems: PlanProblem[] }
 
-/** What the destinations say about a plan: each one that a policy names exists, and one that a policy is newly given may still be chosen. */
-async function destinationProblems(db: Executor, policies: Policy[], stored: StoredPlan | null): Promise<PlanProblem[]> {
+type Registered = Map<string, { label: string, closedAt: Date | null, type: DestinationType }>
+
+/** The destinations that the policies name, as far as they are registered. */
+async function destinationsOf(db: Executor, policies: Policy[]): Promise<Registered> {
   const names = [...new Set(policies.flatMap((one) => one.destination ?? []))]
-  if (names.length === 0) return []
-  const rows = await db.select({ name: destination.name, label: destination.label, closedAt: destination.closedAt }).from(destination).where(inArray(destination.name, names))
-  const registered = new Map(rows.map((row) => [row.name, row]))
+  if (names.length === 0) return new Map()
+  const rows = await db.select({ name: destination.name, label: destination.label, closedAt: destination.closedAt, type: destination.type }).from(destination).where(inArray(destination.name, names))
+  return new Map(rows.map((row) => [row.name, row]))
+}
+
+/** What the destinations say about a plan: each one that a policy names exists, and one that a policy is newly given may still be chosen. */
+function destinationProblems(registered: Registered, policies: Policy[], stored: StoredPlan | null): PlanProblem[] {
   const before = new Map(stored?.policies.map((one) => [one.id, one.destination]))
   return policies.flatMap((one) => {
     if (one.destination === null) return []
@@ -250,7 +269,8 @@ function sourceNames(scans: PlanScan[], choices: Choice[], stored: StoredPlan | 
  * the screen read, 0 when it read no plan.
  *
  * The choices that say what the directory above says already are left out,
- * so that a configuration file names no directory twice.
+ * so that a configuration file names no directory twice. The file of a key
+ * is left out of a policy whose destination is no S3 destination.
  */
 export async function savePlan(db: Db, by: { accountName: string }, serviceId: string, revision: number, draft: Plan): Promise<SaveOutcome> {
   const first = problemsOf(draft)
@@ -264,8 +284,9 @@ export async function savePlan(db: Db, by: { accountName: string }, serviceId: s
     if ((stored?.revision ?? 0) !== revision) return { saved: false, stale: true }
 
     const scans = await scansForPlan(tx, serviceId)
+    const registered = await destinationsOf(tx, draft.policies)
     const problems = [
-      ...await destinationProblems(tx, draft.policies, stored),
+      ...destinationProblems(registered, draft.policies, stored),
       ...await directoryProblems(tx, scans, choices, stored),
     ]
     if (problems.length > 0) return { saved: false, stale: false, problems }
@@ -273,12 +294,16 @@ export async function savePlan(db: Db, by: { accountName: string }, serviceId: s
     // A policy that the plan had keeps its id; the screen made up the id of a new one.
     const known = new Set(stored?.policies.map((one) => one.id))
     const ids = new Map(draft.policies.map((one) => [one.id, UUID.test(one.id) && known.has(one.id.toLowerCase()) ? one.id.toLowerCase() : randomUUID()]))
+    // Two ids of a draft that differ only in their case are the id of one stored policy.
+    if (new Set(ids.values()).size < ids.size) {
+      return { saved: false, stale: false, problems: [{ message: "ポリシーを読めませんでした。画面を読み込み直してください。" }] }
+    }
     const names = sourceNames(scans, choices, stored)
 
-    await tx
-      .insert(plan)
-      .values({ serviceId, revision: revision + 1, savedAt: new Date(), savedByName: by.accountName })
-      .onConflictDoUpdate({ target: plan.serviceId, set: { revision: revision + 1, savedAt: new Date(), savedByName: by.accountName } })
+    const commands = inRunOrder(draft.commands, draft.policies)
+    const before = (policy: string | null): StoredCommand[] => commands.filter((one) => one.policy === policy).map(storedCommand)
+    const row = { revision: revision + 1, savedAt: new Date(), savedByName: by.accountName, before: before(null) }
+    await tx.insert(plan).values({ serviceId, ...row }).onConflictDoUpdate({ target: plan.serviceId, set: row })
     // Every row is written again: no name or color of one policy is in the way of another while they change.
     await tx.delete(planChoice).where(eq(planChoice.serviceId, serviceId))
     await tx.delete(planPolicy).where(eq(planPolicy.serviceId, serviceId))
@@ -294,6 +319,11 @@ export async function savePlan(db: Db, by: { accountName: string }, serviceId: s
         weekday: one.weekday,
         slot: one.slot,
         position,
+        before: before(one.id),
+        maxRemoved: one.maxRemoved,
+        lockFile: one.lockFile === "" ? null : one.lockFile,
+        // Only an S3 destination reads a key from a file, and `zuke` refuses the field for any other.
+        credentialsFile: one.credentialsFile === "" || registered.get(one.destination ?? "")?.type !== "s3" ? null : one.credentialsFile,
       })))
     }
     if (choices.length > 0) {

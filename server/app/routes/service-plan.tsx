@@ -9,6 +9,7 @@ import { choiceMap, directoryKey, type Plan } from "~/plan/model"
 import { type PlanProblem, problemsOf } from "~/plan/names"
 import { compareByBytes } from "~/plan/paths"
 import { deleteScan, savePlan } from "~/plan/plan.server"
+import { Commands } from "~/plan/screen/commands"
 import { type DraftAction, draftReducer, isChanged } from "~/plan/screen/draft"
 import { Estimates } from "~/plan/screen/estimates"
 import { Policies } from "~/plan/screen/policies"
@@ -95,6 +96,8 @@ interface WorkspaceProps {
   screen: Screen
   plan: Plan
   read: Plan
+  /** The revision of the plan that `read` is. The screen is given a newer one when another owner saved and this screen read again. */
+  revision: number
   dispatch: (action: DraftAction) => void
   /** The branches that the owner opened, which the screen around keeps. */
   fetched: Branches
@@ -109,7 +112,7 @@ interface WorkspaceProps {
  * was chosen deep in a tree keeps its numbers when another scan result is
  * removed.
  */
-function Workspace({ screen, plan, read, dispatch, fetched, setFetched, answer }: WorkspaceProps) {
+function Workspace({ screen, plan, read, revision, dispatch, fetched, setFetched, answer }: WorkspaceProps) {
   const first = useMemo(() => firstBranches(screen), [screen])
   // A branch that the owner opened or added to has more than the one that the screen was given.
   const branches = useMemo(() => ({ ...first, ...fetched }), [first, fetched])
@@ -237,6 +240,19 @@ function Workspace({ screen, plan, read, dispatch, fetched, setFetched, answer }
         </Card>
 
         <Card>
+          <SectionHeading>コピーの前のコマンド</SectionHeading>
+          <div className="mt-2">
+            <Lead>zuke run が、写す前に実行するコマンドです。crontab の行のコマンドと同じ書き方で、1 行で入力します。上の行から順に実行し、1 つでも失敗すると、何も写さずに、失敗として終わります。全てのポリシーのコマンドを、ポリシーごとのコマンドより先に実行します。</Lead>
+          </div>
+          <div className="mt-2">
+            <Lead>入力した値は、Zuke server が保存します。password のような秘密は入力せず、ホストのファイル (~/.pgpass や、コマンドが読む script) に置きます。</Lead>
+          </div>
+          <div className="mt-4">
+            <Commands plan={plan} problems={listed} dispatch={dispatch} />
+          </div>
+        </Card>
+
+        <Card>
           {answer?.kind === "stale" && (
             <div className="mb-3">
               <Callout tone="critical" role="alert">別の担当者が、先に保存しています。画面を読み込み直してから、もう一度、調整してください。</Callout>
@@ -254,7 +270,7 @@ function Workspace({ screen, plan, read, dispatch, fetched, setFetched, answer }
           )}
           <Form method="post" className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <input type="hidden" name="intent" value="save" />
-            <input type="hidden" name="revision" value={screen.revision} />
+            <input type="hidden" name="revision" value={revision} />
             <input type="hidden" name="plan" value={JSON.stringify(plan)} />
             <Button kind="primary" size="md" disabled={problems.length > 0}>保存する</Button>
             <span className="text-fs-body-sm text-ink-soft">
@@ -293,7 +309,10 @@ export default function ServicePlan({ loaderData, actionData }: Route.ComponentP
   const screen = loaderData
   const under = `/services/${screen.serviceId}`
   // The plan as the screen read it. A save leaves the screen, so this stays what the owner started from.
-  const [read] = useState<Plan>(() => ({ policies: screen.policies, choices: screen.choices }))
+  const [read] = useState<Plan>(() => ({ policies: screen.policies, choices: screen.choices, commands: screen.commands }))
+  // The revision of what the owner started from. The screen reads again after a scan result is removed, and a
+  // revision that another owner made by then is not the one of the plan that is being changed here.
+  const [revision] = useState(screen.revision)
   const [plan, dispatch] = useReducer(draftReducer, read)
   const [fetched, setFetched] = useState<Branches>({})
   // The trees are made again when the scan results change. The plan that the owner is changing stays.
@@ -382,7 +401,7 @@ export default function ServicePlan({ loaderData, actionData }: Route.ComponentP
             )}
       </Card>
 
-      {hasPlan && <Workspace key={stamp} screen={screen} plan={plan} read={read} dispatch={dispatch} fetched={fetched} setFetched={setFetched} answer={actionData} />}
+      {hasPlan && <Workspace key={stamp} screen={screen} plan={plan} read={read} revision={revision} dispatch={dispatch} fetched={fetched} setFetched={setFetched} answer={actionData} />}
     </>
   )
 }

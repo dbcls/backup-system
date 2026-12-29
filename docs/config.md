@@ -30,7 +30,7 @@
   "service": { "id": "<id>", "label": "<label>" },
   "server": { "url": "https://<zuke server>", "token": "<token>" },
   "before": [
-    { "command": ["/path/to/dump-db.sh"], "timeout": "1h" }
+    { "command": ["/bin/sh", "-c", "/path/to/dump-db.sh > /path/to/dump/db.sql"], "timeout": "1h" }
   ],
   "policies": [
     {
@@ -112,7 +112,7 @@
 
 | field | 省略したとき | 説明 |
 |---|---|---|
-| `command` | 省略できない | 実行するコマンドの配列。shell を通さずに実行する。pipe やリダイレクトが要るときは、`["/bin/sh", "-c", "..."]` のように shell を明示する |
+| `command` | 省略できない | 実行するコマンドの配列。shell を通さずに実行する。pipe やリダイレクトが要るときは、`["/bin/sh", "-c", "..."]` のように shell を明示する。Zuke server は、担当者が入力した 1 行を、この形で出力する |
 | `cwd` | `zuke` のカレントディレクトリ | 実行するディレクトリ |
 | `env` | 足さない | 追加する環境変数の object |
 | `timeout` | `1h` | 待つ時間の上限 |

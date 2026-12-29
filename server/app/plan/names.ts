@@ -7,7 +7,7 @@
  * that only the server can load.
  */
 
-import type { Plan, Policy } from "./model"
+import type { Command, Plan, Policy } from "./model"
 import { hostsOfPolicies } from "./model"
 import { baseName, isPlanPath, relativePath, SCANNED } from "./paths"
 
@@ -36,6 +36,16 @@ const MINUTES_PER_DAY = 24 * 60
 
 /** The longest path of a directory, in UTF-16 code units. Linux gives a path 4,096 bytes. */
 const MAX_PATH = 4096
+
+/** The commands that one plan has before the copies, for every policy and for each one together. */
+export const MAX_COMMANDS = 32
+
+/** The longest line of a command, and the longest text of its environment variables, in UTF-16 code units. */
+export const MAX_COMMAND_LINE = 4000
+
+/** What `zuke` uses for a policy that says nothing: the percentage of the files that one run may remove, and the time that it waits for a command. */
+export const DEFAULT_MAX_REMOVED = 50
+export const DEFAULT_TIMEOUT = "1h"
 
 /** What `zuke` accepts as the name of a policy and of a source: it becomes the name of a directory at every destination. */
 const NAME = /^[A-Za-z0-9._-]+$/
@@ -75,6 +85,121 @@ export function minuteOf(text: string): number | null {
   return Number(found[2]) < 60 && minute < MINUTES_PER_DAY ? minute : null
 }
 
+/**
+ * Whether a text is a path of a host as a configuration file takes one: it is
+ * absolute, so that it means the same place whatever directory cron starts
+ * `zuke` in. It is typed into a box of one line, so it has no control
+ * character.
+ */
+export function isHostPath(text: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return text.startsWith("/") && text.length <= MAX_PATH && !/[\u0000-\u001f\u007f]/.test(text) && text.isWellFormed()
+}
+
+const DURATION = /^(?:[0-9]+[smhd])+$/
+const UNIT_NANOSECONDS = { s: 1_000_000_000n, m: 60_000_000_000n, h: 3_600_000_000_000n, d: 86_400_000_000_000n }
+
+/** The longest duration that `zuke` reads: it counts in nanoseconds, in 63 bits. */
+const MAX_NANOSECONDS = 2n ** 63n - 1n
+
+/** Whether `zuke` takes a text as the time that it waits for a command: a duration such as `30m` or `1h30m` that is longer than zero. */
+export function isTimeout(text: string): boolean {
+  if (!DURATION.test(text)) return false
+  let total = 0n
+  for (const [, digits, unit] of text.matchAll(/([0-9]+)([smhd])/g)) {
+    total += BigInt(digits ?? "0") * UNIT_NANOSECONDS[unit as keyof typeof UNIT_NANOSECONDS]
+  }
+  return total > 0n && total <= MAX_NANOSECONDS
+}
+
+/** The name of an environment variable that a shell can read. */
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/**
+ * The environment variables of a command, from the lines that an owner typed:
+ * `NAME=value` on a line each. A value is everything after the first `=`, as
+ * it is. A line with nothing on it is passed over.
+ */
+export function readEnv(text: string): { variables: [name: string, value: string][] } | { error: string } {
+  const variables: [string, string][] = []
+  const names = new Set<string>()
+  for (const line of text.split(/\r\n?|\n/)) {
+    if (line.trim() === "") continue
+    const cut = line.indexOf("=")
+    const name = cut === -1 ? line : line.slice(0, cut)
+    if (cut === -1 || !ENV_NAME.test(name)) return { error: "環境変数は、1 行に 1 つ、名前=値 の形で入力してください。名前に使えるのは、英数字と _ です。" }
+    if (names.has(name)) return { error: `環境変数 ${name} が重なっています。` }
+    names.add(name)
+    variables.push([name, line.slice(cut + 1)])
+  }
+  return { variables }
+}
+
+/**
+ * Whether a command line has `\\%`, which is how a crontab writes a `%`. cron
+ * takes the backslash away before it hands the line to the shell. A line
+ * here goes to the shell as it is, and the backslash stays where a shell
+ * keeps one: `date '+\\%Y'` prints `\\2026`.
+ */
+export function hasCronPercent(line: string): boolean {
+  return line.includes("\\%")
+}
+
+/** What a place of a command line is inside of: the words of a command, or a text in double quotes. */
+type Inside =
+  /** `close` is what ends a command that is inside another text: `)` for `$( )`, a back quote, or null for the line itself. */
+  | { kind: "words", close: ")" | "`" | null, depth: number }
+  | { kind: "quoted" }
+
+/**
+ * Whether a command line has a pipe whose left side can fail without the
+ * line failing: `/bin/sh` answers with the result of the last command of a
+ * pipe. A line that turns `pipefail` on says that its writer knows.
+ *
+ * A `|` in quotes or after a backslash is a character of an argument
+ * (`grep -E 'a|b'`, `sed 's|a|b|'`) and is no pipe. A command in `$( )` or in
+ * back quotes has pipes of its own, also inside double quotes.
+ */
+export function hasUncheckedPipe(line: string): boolean {
+  if (line.includes("pipefail")) return false
+  const stack: Inside[] = [{ kind: "words", close: null, depth: 0 }]
+  for (let at = 0; at < line.length; at++) {
+    const top = stack.at(-1)
+    if (top === undefined) return false
+    const here = line[at]
+    const opensCommand = here === "$" && line[at + 1] === "("
+    if (here === "\\") {
+      at++
+    } else if (top.kind === "quoted") {
+      if (here === "\"") stack.pop()
+      else if (here === "`") stack.push({ kind: "words", close: "`", depth: 0 })
+      else if (opensCommand) stack.push({ kind: "words", close: ")", depth: 0 })
+      if (opensCommand) at++
+    } else if (here === "'") {
+      const end = line.indexOf("'", at + 1)
+      at = end === -1 ? line.length : end
+    } else if (here === "\"") {
+      stack.push({ kind: "quoted" })
+    } else if (here === "`") {
+      if (top.close === "`") stack.pop()
+      else stack.push({ kind: "words", close: "`", depth: 0 })
+    } else if (opensCommand) {
+      stack.push({ kind: "words", close: ")", depth: 0 })
+      at++
+    } else if (here === "(" && top.close === ")") {
+      top.depth++
+    } else if (here === ")" && top.close === ")") {
+      if (top.depth === 0) stack.pop()
+      else top.depth--
+    } else if (here === "|") {
+      // `||` is an or, and `>|` writes over a file.
+      if (line[at + 1] === "|") at++
+      else if (line[at - 1] !== ">") return true
+    }
+  }
+  return false
+}
+
 const MAX_SOURCE_NAME = 100
 
 /**
@@ -109,11 +234,55 @@ export interface PlanProblem {
   policy?: string
   /** The directory, when the problem is about one. */
   directory?: { host: string, path: string }
+  /** The id of the command, when the problem is about one. */
+  command?: string
+  /** The value of the policy or of the command that the problem is about, when it is about one that has a box of its own. */
+  field?: PlanField
   message: string
+}
+
+/** The values of a policy that its row shows only when it is open. */
+export const DETAIL_FIELDS = ["maxRemoved", "lockFile", "credentialsFile"] as const
+
+export type PlanField = typeof DETAIL_FIELDS[number] | "line" | "cwd" | "env" | "timeout"
+
+/** What is wrong with one value of a policy or of a command, or null. */
+export function problemOf(problems: PlanProblem[], about: { policy: string } | { command: string }, field: PlanField): string | null {
+  const found = problems.find((one) => one.field === field && ("policy" in about ? one.policy === about.policy : one.command === about.command))
+  return found?.message ?? null
 }
 
 function isCount(value: number, least: number, most: number): boolean {
   return Number.isInteger(value) && value >= least && value <= most
+}
+
+/** What is wrong with the commands of a plan. `policies` are the ids of its policies. */
+function commandProblems(commands: Command[], policies: ReadonlySet<string>): PlanProblem[] {
+  const problems: PlanProblem[] = []
+  if (commands.length > MAX_COMMANDS) problems.push({ message: `コピーの前のコマンドは ${MAX_COMMANDS} 個までです。` })
+  const seen = new Set<string>()
+  commands.forEach((one, index) => {
+    const about = { command: one.id }
+    const row = `コピーの前のコマンド (${index + 1} 行目)`
+    if (one.id === "" || seen.has(one.id) || (one.policy !== null && !policies.has(one.policy))) {
+      problems.push({ ...about, message: "コピーの前のコマンドを読めませんでした。画面を読み込み直してください。" })
+    }
+    seen.add(one.id)
+    if (one.line.trim() === "") {
+      problems.push({ ...about, field: "line", message: `${row}: コマンドを入力してください。要らない行は、消してください。` })
+    } else if (/[\r\n]/.test(one.line) || one.line.length > MAX_COMMAND_LINE) {
+      problems.push({ ...about, field: "line", message: `${row}: コマンドは、1 行で、${MAX_COMMAND_LINE} 文字までで入力してください。` })
+    }
+    if (one.cwd !== "" && !isHostPath(one.cwd)) {
+      problems.push({ ...about, field: "cwd", message: `${row}: 実行する directory は、/ で始まる path で入力してください。` })
+    }
+    const env = one.env.length > MAX_COMMAND_LINE ? { error: `環境変数は、${MAX_COMMAND_LINE} 文字までで入力してください。` } : readEnv(one.env)
+    if ("error" in env) problems.push({ ...about, field: "env", message: `${row}: ${env.error}` })
+    if (one.timeout !== "" && !isTimeout(one.timeout)) {
+      problems.push({ ...about, field: "timeout", message: `${row}: 待つ時間の上限は、30m や 1h のように、数と単位 (s、m、h、d) を並べて入力してください。` })
+    }
+  })
+  return problems
 }
 
 /**
@@ -166,7 +335,32 @@ export function problemsOf(plan: Plan): PlanProblem[] {
     if (copies.length > 1) {
       problems.push({ ...about, message: `${one.name}: 1 つのポリシーが写せるのは、1 つのホストの directory だけです (${copies.join("、")})。ホストごとに、別のポリシーを選んでください。` })
     }
+    if (one.maxRemoved !== null && !isCount(one.maxRemoved, 0, 100)) {
+      problems.push({ ...about, field: "maxRemoved", message: `${one.name}: 消えるファイルの上限は、0 から 100 までの整数で入力してください。` })
+    }
+    if (one.lockFile !== "" && !isHostPath(one.lockFile)) {
+      problems.push({ ...about, field: "lockFile", message: `${one.name}: lock のファイルは、/ で始まる path で入力してください。` })
+    }
+    if (one.credentialsFile !== "" && !isHostPath(one.credentialsFile)) {
+      problems.push({ ...about, field: "credentialsFile", message: `${one.name}: 鍵のファイルは、/ で始まる path で入力してください。` })
+    }
   }
+
+  // Two policies of one host that lock one file each take a run of the other for a run of their own, and copy nothing.
+  const locks = new Map<string, Policy[]>()
+  for (const one of policies) {
+    if (one.lockFile === "") continue
+    for (const host of hosts.get(one.id) ?? []) {
+      const key = JSON.stringify([host, one.lockFile])
+      locks.set(key, [...locks.get(key) ?? [], one])
+    }
+  }
+  const sharing = new Set([...locks.values()].filter((same) => same.length > 1).flat())
+  for (const one of sharing) {
+    problems.push({ policy: one.id, field: "lockFile", message: `${one.name}: lock のファイルが、同じホストの別のポリシーと同じです。ポリシーごとに、別のファイルにしてください。` })
+  }
+
+  problems.push(...commandProblems(plan.commands, ids))
 
   const seen = new Set<string>()
   for (const one of choices) {

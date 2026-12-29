@@ -30,6 +30,7 @@ import {
   Pager,
   PartsMeter,
   SectionHeading,
+  SelectField,
   Soft,
   Swatch,
   Table,
@@ -255,6 +256,17 @@ export default function Design() {
             </ChoiceGroup>
             <TextArea label="担当者に表示する説明" name="sample-description" rows={3} hint="複数行の文は、書いたまま表示します。" defaultValue={"鍵は、管理者に依頼してください。\nサービスの置き場ごとに発行します。"} />
           </div>
+        </div>
+        <div className="mt-8 flex flex-wrap items-start gap-4">
+          <SelectField label="実行するとき" name="sample-when" width="narrow" defaultValue="">
+            <option value="">全てのポリシー</option>
+            <option value="daily">daily</option>
+          </SelectField>
+          <div className="min-w-64 flex-1">
+            <TextField label="コマンド" name="sample-command" mono width="full" defaultValue="pg_dump -Fc mydb > /path/to/dump/mydb.dump" />
+          </div>
+          <TextField label="待つ時間の上限" name="sample-timeout" mono width="narrow" placeholder="1h" hint="空にすると 1h です。" />
+          <TextArea label="環境変数" name="sample-env" mono rows={2} hint="1 行に 1 つ、名前=値 の形で入力します。" defaultValue={"TZ=Asia/Tokyo\nPGHOST=localhost"} />
         </div>
       </Part>
 

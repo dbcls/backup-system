@@ -1,13 +1,18 @@
+import { createHash } from "node:crypto"
+
 import { type ActionFunction, createStaticHandler, type LoaderFunction } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { scanLimits, storeScan } from "~/api/scans.server"
 import { serviceOfRequest } from "~/api/token.server"
 import { grantAdmin } from "~/auth/admins.server"
 import { createSession, sessionCookie } from "~/auth/session.server"
 import { getDb } from "~/db/client.server"
 import { emptyDatabase } from "~/db/_empty.server"
 import { runIdOf, storeTestRun } from "~/db/_runs.server"
+import { createDestination } from "~/destinations/destinations.server"
 import { COMMAND_LINE_ACTOR } from "~/events.server"
+import { readPlan, savePlan } from "~/plan/plan.server"
 import { addOwner, createService, findService, tokenOf } from "~/services/services.server"
 
 import * as home from "./home"
@@ -41,7 +46,7 @@ const handler = createStaticHandler([
       { id: "overview", index: true, loader: overview.loader as LoaderFunction },
       { id: "runs", path: "runs", loader: runs.loader as LoaderFunction },
       { id: "run", path: "runs/:runId", loader: run.loader as LoaderFunction },
-      { id: "plan", path: "plan", loader: plan.loader as LoaderFunction },
+      { id: "plan", path: "plan", loader: plan.loader as LoaderFunction, action: plan.action as ActionFunction },
       { id: "setup", path: "setup", loader: setup.loader as LoaderFunction },
       { id: "settings", path: "settings", loader: settings.loader as LoaderFunction, action: settings.action as ActionFunction },
     ],
@@ -423,5 +428,186 @@ describe("registering a service", () => {
     const answer = await ask("/services/new", cookie, { label: "s", backup: "something else" })
 
     expect(answer.location).toMatch(/\/setup$/)
+  })
+})
+
+const HOST = "host-a"
+const OTHER_HOST = "db host & 保存"
+
+/** A destination, and a scan result of `/data` of two hosts, for the service of the case. */
+async function scannedHosts(): Promise<void> {
+  await createDestination(db, ADMIN, {
+    name: "d1",
+    label: "d1",
+    place: { type: "local", path: "/path/to/mount" },
+    capacityBytes: null,
+    prices: { source: "manual", storageYenPerTibMonth: 1, restoreYenPerTib: 0 },
+    description: "",
+  })
+  for (const host of [HOST, OTHER_HOST]) {
+    const lines = [
+      JSON.stringify({ zuke_scan: 1, zuke_version: "1.2.3", host, root: "/data", scanned_at: "2026-12-24T03:15:00Z" }),
+      JSON.stringify({ path: ".", files: 1, size: 1000, changed: { "1d": 5, "7d": 7, "30d": 30 } }),
+    ]
+    const source = (async function* () {
+      for (const line of lines) yield await Promise.resolve(line)
+    })()
+    await storeScan(db, serviceId, source, createHash("sha256").update(lines.join("\n")).digest("hex"), scanLimits(10_000))
+  }
+}
+
+/** A plan as the screen of the policies sends it: the policy `daily` copies `/data` of the first host, and `other` of the second. */
+function draft() {
+  const policy = { everyDays: 1, keepSnapshots: 30, destination: "d1", startMinute: 60, weekday: null, maxRemoved: null, lockFile: "", credentialsFile: "" }
+  return {
+    policies: [
+      { ...policy, id: "new-1", name: "daily", slot: 1 },
+      { ...policy, id: "new-2", name: "other", slot: 2 },
+    ],
+    choices: [
+      { host: HOST, path: "/data", policy: "new-1" },
+      { host: OTHER_HOST, path: "/data", policy: "new-2" },
+    ],
+    commands: [{ id: "new-1", policy: null, line: "pg_dump db > /data/db.sql", cwd: "", env: "", timeout: "" }],
+  }
+}
+
+async function plannedService(): Promise<void> {
+  await scannedHosts()
+  expect(await savePlan(db, { accountName: "alice" }, serviceId, 0, draft())).toStrictEqual({ saved: true })
+}
+
+describe("the configuration file of a host of the plan", () => {
+  beforeEach(plannedService)
+
+  it.each([[HOST, "daily"], [OTHER_HOST, "other"]])("gives an owner the file of the host %j as a file that no cache keeps", async (host, name) => {
+    const request = new Request(`https://zuke.example.jp/services/${serviceId}/zuke.json?host=${encodeURIComponent(host)}`, { headers: { cookie: await signedIn(ALICE) } })
+
+    const answer: unknown = await handler.queryRoute(request)
+
+    if (!(answer instanceof Response)) throw new Error("the route did not answer with a Response")
+    expect(answer.status).toBe(200)
+    expect(answer.headers.get("Content-Disposition")).toBe("attachment; filename=\"zuke.json\"")
+    expect(answer.headers.get("Cache-Control")).toBe("private, no-store")
+    const file = await answer.json() as { server: { token: string }, policies: { name: string }[] }
+    expect(file.server.token).toBe(await tokenOf(db, serviceId))
+    expect(file.policies.map((one) => one.name)).toStrictEqual([name])
+  })
+
+  it.each(["?host=host-c", "?host=", "?host=HOST-A", "?host=%00"])("answers 404 to %s, which the plan does not have", async (query) => {
+    expect((await ask(`/services/${serviceId}/zuke.json${query}`, await signedIn(ALICE))).status).toBe(404)
+  })
+
+  it.each(["", `?host=${HOST}`, "?host=host-c"])("answers 403 to an administrator who is not an owner at zuke.json%s, without the token", async (query) => {
+    const answer = await ask(`/services/${serviceId}/zuke.json${query}`, await signedIn(ADMIN))
+
+    expect(answer.status).toBe(403)
+    expect(JSON.stringify(answer.body)).not.toContain(await tokenOf(db, serviceId))
+  })
+
+  it.each(["", `?host=${HOST}`, "?host=host-c"])("answers 404 to a person who may not see the service at zuke.json%s", async (query) => {
+    expect((await ask(`/services/${serviceId}/zuke.json${query}`, await signedIn(BOB))).status).toBe(404)
+  })
+
+  it("sends somebody who is not signed in to sign in", async () => {
+    expect((await ask(`/services/${serviceId}/zuke.json?host=${HOST}`, null)).status).toBe(302)
+  })
+
+  it("gives the first configuration file without ?host=, also when a plan exists", async () => {
+    const answer = await ask(`/services/${serviceId}/zuke.json`, await signedIn(ALICE))
+
+    expect(answer.body).toStrictEqual({ service: { id: serviceId, label: "of alice" }, server: { url: "https://zuke.example.jp", token: await tokenOf(db, serviceId) } })
+  })
+})
+
+describe("the setup screen of a service with a plan", () => {
+  beforeEach(plannedService)
+
+  it("gives an owner what goes on each host", async () => {
+    const answer = await ask(`/services/${serviceId}/setup`, await signedIn(ALICE))
+
+    const { hosts } = (answer.body as { setup: { hosts: { host: string, config: string, crontab: string }[] } }).setup
+    expect(hosts.map((one) => one.host)).toStrictEqual([OTHER_HOST, HOST])
+    for (const one of hosts) expect(JSON.parse(one.config)).toMatchObject({ server: { token: await tokenOf(db, serviceId) } })
+  })
+
+  it("gives an administrator who is not an owner neither the plan nor the token", async () => {
+    const answer = await ask(`/services/${serviceId}/setup`, await signedIn(ADMIN))
+
+    expect(answer.body).toMatchObject({ setup: null })
+    const text = JSON.stringify(answer.body)
+    expect(text).not.toContain(await tokenOf(db, serviceId))
+    expect(text).not.toContain("pg_dump")
+  })
+})
+
+describe("the estimates on the overview", () => {
+  interface Row {
+    host: string
+    policy: string
+    estimate: { totalBytes: number, dailyBytes: number, partial: boolean } | null
+  }
+
+  beforeEach(async () => {
+    await plannedService()
+    await storeTestRun(serviceId, { minute: 2, status: "success", policy: "weekly" })
+    // A host that the plan gives no directory to, with a policy of a name that the plan has.
+    await storeTestRun(serviceId, { minute: 3, status: "success", host: "host-z", policy: "daily" })
+  })
+
+  it.each([["an owner", ALICE], ["an administrator who is not an owner", ADMIN]])("are given to %s, and null for a row that the plan does not have", async (_who, person) => {
+    const answer = await ask(`/services/${serviceId}`, await signedIn(person))
+
+    const rows = (answer.body as { policies: Row[] }).policies.map((one) => [one.host, one.policy, one.estimate])
+    expect(rows.sort()).toStrictEqual([
+      ["host-a", "daily", { totalBytes: 1000 + 5 * 30, dailyBytes: 5, partial: false }],
+      ["host-a", "weekly", null],
+      ["host-z", "daily", null],
+    ])
+    expect(JSON.stringify(answer.body)).not.toContain(await tokenOf(db, serviceId))
+  })
+})
+
+describe("saving the plan from the screen of the policies", () => {
+  beforeEach(scannedHosts)
+
+  async function send(plan: unknown, person = ALICE, revision = "0"): Promise<Answer> {
+    return ask(`/services/${serviceId}/plan`, await signedIn(person), { intent: "save", revision, plan: typeof plan === "string" ? plan : JSON.stringify(plan) })
+  }
+
+  it("saves and goes to the setup screen", async () => {
+    const answer = await send(draft())
+
+    expect(answer).toMatchObject({ status: 302, location: `/services/${serviceId}/setup` })
+    const stored = await readPlan(db, serviceId)
+    expect(stored?.revision).toBe(1)
+    expect(stored?.savedByName).toBe("alice")
+    expect(stored?.commands.map((one) => one.line)).toStrictEqual(["pg_dump db > /data/db.sql"])
+  })
+
+  it.each<[string, () => unknown]>([
+    ["a NUL character in a command line", () => ({ ...draft(), commands: [{ ...draft().commands[0], line: "a\u0000b" }] })],
+    ["half of a surrogate pair in the variables", () => ({ ...draft(), commands: [{ ...draft().commands[0], env: "A=\uD800" }] })],
+    ["no commands", () => ({ policies: draft().policies, choices: draft().choices })],
+    ["a policy with no lock file field", () => ({ ...draft(), policies: draft().policies.map(({ lockFile: _lockFile, ...rest }) => rest) })],
+    ["a limit that is a text", () => ({ ...draft(), policies: draft().policies.map((one) => ({ ...one, maxRemoved: "50" })) })],
+    ["no JSON", () => "{"],
+  ])("answers 400 to %s and stores nothing", async (_what, plan) => {
+    const answer = await send(plan())
+
+    expect(answer.status).toBe(400)
+    expect(await readPlan(db, serviceId)).toBeNull()
+  })
+
+  it("answers 400 with the problem of a command that has no line, and stores nothing", async () => {
+    const answer = await send({ ...draft(), commands: [{ ...draft().commands[0], line: " " }] })
+
+    expect(answer).toMatchObject({ status: 400, body: { kind: "problems", problems: [{ command: "new-1", field: "line" }] } })
+    expect(await readPlan(db, serviceId)).toBeNull()
+  })
+
+  it.each([["an administrator who is not an owner", ADMIN, 403], ["a person who may not see the service", BOB, 404]])("refuses %s and stores nothing", async (_who, person, status) => {
+    expect((await send(draft(), person)).status).toBe(status)
+    expect(await readPlan(db, serviceId)).toBeNull()
   })
 })

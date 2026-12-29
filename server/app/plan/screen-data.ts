@@ -9,7 +9,7 @@ import type { ActualChange } from "~/estimate/actual"
 import type { Pricing } from "~/estimate/cost"
 import type { HeldByPolicy } from "~/estimate/plan-estimate"
 
-import type { Choice, DirectoryNumbers, Policy } from "./model"
+import type { Choice, Command, DirectoryNumbers, Policy } from "./model"
 import type { QuietTimes } from "./schedule"
 
 /** The directories that one page of a tree has. */
@@ -89,6 +89,7 @@ export interface PlanScreen {
   trees: PlanTree[]
   policies: Policy[]
   choices: Choice[]
+  commands: Command[]
   /** The rows of the directories that have a choice, where a scan result in use has them. */
   chosen: (DirectoryRow & { host: string })[]
   destinations: PlanDestination[]

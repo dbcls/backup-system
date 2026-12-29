@@ -13,8 +13,8 @@ import { event, planChoice, planPolicy, run, service as serviceTable } from "~/d
 import { createDestination, setDestinationClosed } from "~/destinations/destinations.server"
 import type { DestinationInput } from "~/destinations/names"
 
-import type { Choice, Plan, Policy } from "./model"
-import { MAX_CHOICES } from "./names"
+import type { Choice, Command, Plan, Policy } from "./model"
+import { MAX_CHOICES, MAX_COMMAND_LINE, MAX_COMMANDS } from "./names"
 import { deleteScan, directoriesAt, directoriesUnder, heldByService, quietTimes, readPlan, savePlan, scanOver, scansForPlan } from "./plan.server"
 
 /** Reading, saving and browsing the plan of a service. */
@@ -68,7 +68,7 @@ async function scanOf(serviceId: string, root = "/data", host = "host-a") {
 }
 
 function policy(id: string, over: Partial<Policy> = {}): Policy {
-  return { id, name: id, everyDays: 1, keepSnapshots: 30, destination: "d1", startMinute: 60, weekday: null, slot: 1, ...over }
+  return { id, name: id, everyDays: 1, keepSnapshots: 30, destination: "d1", startMinute: 60, weekday: null, slot: 1, maxRemoved: null, lockFile: "", credentialsFile: "", ...over }
 }
 
 function choice(path: string, by: string | null = "p", host = "host-a"): Choice {
@@ -88,7 +88,7 @@ async function saved(serviceId: string, draft: Plan) {
 async function draftOf(serviceId: string): Promise<Plan> {
   const stored = await readPlan(db, serviceId)
   if (stored === null) throw new Error("no plan")
-  return { policies: stored.policies, choices: stored.choices.map((one) => ({ host: one.host, path: one.path, policy: one.policy })) }
+  return { policies: stored.policies, choices: stored.choices.map((one) => ({ host: one.host, path: one.path, policy: one.policy })), commands: stored.commands }
 }
 
 async function namesOf(serviceId: string): Promise<Record<string, string | null>> {
@@ -223,7 +223,7 @@ describe("scansForPlan", () => {
 describe("savePlan and readPlan", () => {
   it("is null before the first save, which needs revision 0, and each save adds 1", async () => {
     const service = await seedService()
-    const empty = { policies: [], choices: [] }
+    const empty = { policies: [], choices: [], commands: [] }
 
     expect(await readPlan(db, service.id)).toBeNull()
     expect(await savePlan(db, BY, service.id, 1, empty)).toStrictEqual({ saved: false, stale: true })
@@ -238,20 +238,20 @@ describe("savePlan and readPlan", () => {
 
   it("refuses a save with an old revision and changes nothing", async () => {
     const service = await seedService()
-    await saved(service.id, { policies: [policy("p")], choices: [] })
+    await saved(service.id, { policies: [policy("p")], choices: [], commands: [] })
     const before = await readPlan(db, service.id)
 
     for (const revision of [0, 2]) {
-      expect(await savePlan(db, BY, service.id, revision, { policies: [], choices: [] })).toStrictEqual({ saved: false, stale: true })
+      expect(await savePlan(db, BY, service.id, revision, { policies: [], choices: [], commands: [] })).toStrictEqual({ saved: false, stale: true })
     }
     expect(await readPlan(db, service.id)).toStrictEqual(before)
   })
 
   it.each([0, 1])("saves exactly one of two saves at the same moment from revision %i", async (from) => {
     const service = await seedService()
-    if (from === 1) await saved(service.id, { policies: [], choices: [] })
+    if (from === 1) await saved(service.id, { policies: [], choices: [], commands: [] })
 
-    const outcomes = await Promise.all(["x", "y"].map((name) => savePlan(db, BY, service.id, from, { policies: [policy(name)], choices: [] })))
+    const outcomes = await Promise.all(["x", "y"].map((name) => savePlan(db, BY, service.id, from, { policies: [policy(name)], choices: [], commands: [] })))
 
     expect(outcomes.filter((one) => one.saved)).toHaveLength(1)
     expect(outcomes.filter((one) => !one.saved)).toStrictEqual([{ saved: false, stale: true }])
@@ -260,23 +260,23 @@ describe("savePlan and readPlan", () => {
   })
 
   it.each<[string, Plan]>([
-    ["nine policies", { policies: Array.from({ length: 9 }, (_, i) => policy(`p${i}`, { slot: i + 1 })), choices: [] }],
-    ["too many choices", { policies: [], choices: Array.from({ length: MAX_CHOICES + 1 }, (_, i) => choice(`/data/${i}`, null)) }],
-    ["a bad name", { policies: [policy("p", { name: "a b" })], choices: [] }],
-    ["two names", { policies: [policy("p"), policy("q", { name: "p", slot: 2 })], choices: [] }],
-    ["two slots", { policies: [policy("p"), policy("q")], choices: [] }],
-    ["two ids", { policies: [policy("p"), policy("p", { name: "q", slot: 2 })], choices: [] }],
-    ["every 32 days", { policies: [policy("p", { everyDays: 32 })], choices: [] }],
-    ["every 1.5 days", { policies: [policy("p", { everyDays: 1.5 })], choices: [] }],
-    ["no snapshot", { policies: [policy("p", { keepSnapshots: 0 })], choices: [] }],
-    ["minute 1440", { policies: [policy("p", { startMinute: 1440 })], choices: [] }],
-    ["weekly with no weekday", { policies: [policy("p", { everyDays: 7 })], choices: [] }],
-    ["daily with a weekday", { policies: [policy("p", { weekday: 1 })], choices: [] }],
-    ["copies with no destination", { policies: [policy("p", { destination: null })], choices: [choice("/data/a")] }],
-    ["two hosts in a policy", { policies: [policy("p")], choices: [choice("/data/a"), choice("/data/a", "p", "host-b")] }],
-    ["a path with ..", { policies: [policy("p")], choices: [choice("/data/../a")] }],
-    ["a directory twice", { policies: [policy("p")], choices: [choice("/data/a"), choice("/data/a", null)] }],
-    ["a policy that is not there", { policies: [policy("p")], choices: [choice("/data/a", "q")] }],
+    ["nine policies", { policies: Array.from({ length: 9 }, (_, i) => policy(`p${i}`, { slot: i + 1 })), choices: [], commands: [] }],
+    ["too many choices", { policies: [], choices: Array.from({ length: MAX_CHOICES + 1 }, (_, i) => choice(`/data/${i}`, null)), commands: [] }],
+    ["a bad name", { policies: [policy("p", { name: "a b" })], choices: [], commands: [] }],
+    ["two names", { policies: [policy("p"), policy("q", { name: "p", slot: 2 })], choices: [], commands: [] }],
+    ["two slots", { policies: [policy("p"), policy("q")], choices: [], commands: [] }],
+    ["two ids", { policies: [policy("p"), policy("p", { name: "q", slot: 2 })], choices: [], commands: [] }],
+    ["every 32 days", { policies: [policy("p", { everyDays: 32 })], choices: [], commands: [] }],
+    ["every 1.5 days", { policies: [policy("p", { everyDays: 1.5 })], choices: [], commands: [] }],
+    ["no snapshot", { policies: [policy("p", { keepSnapshots: 0 })], choices: [], commands: [] }],
+    ["minute 1440", { policies: [policy("p", { startMinute: 1440 })], choices: [], commands: [] }],
+    ["weekly with no weekday", { policies: [policy("p", { everyDays: 7 })], choices: [], commands: [] }],
+    ["daily with a weekday", { policies: [policy("p", { weekday: 1 })], choices: [], commands: [] }],
+    ["copies with no destination", { policies: [policy("p", { destination: null })], choices: [choice("/data/a")], commands: [] }],
+    ["two hosts in a policy", { policies: [policy("p")], choices: [choice("/data/a"), choice("/data/a", "p", "host-b")], commands: [] }],
+    ["a path with ..", { policies: [policy("p")], choices: [choice("/data/../a")], commands: [] }],
+    ["a directory twice", { policies: [policy("p")], choices: [choice("/data/a"), choice("/data/a", null)], commands: [] }],
+    ["a policy that is not there", { policies: [policy("p")], choices: [choice("/data/a", "q")], commands: [] }],
   ])("writes nothing for %s", async (_what, draft) => {
     const service = await seedService()
     await scanned(service.id, {}, ["a"])
@@ -289,19 +289,19 @@ describe("savePlan and readPlan", () => {
   it("refuses a destination that nobody registered", async () => {
     const service = await seedService()
 
-    expect(await refused(service.id, { policies: [policy("p", { destination: "nowhere" })], choices: [] })).toMatchObject([{ policy: "p" }])
+    expect(await refused(service.id, { policies: [policy("p", { destination: "nowhere" })], choices: [], commands: [] })).toMatchObject([{ policy: "p" }])
   })
 
   it("refuses a closed destination for a new policy and for a change to it, and keeps it for a policy that had it", async () => {
     const service = await seedService()
-    const stored = await saved(service.id, { policies: [policy("had"), policy("other", { destination: "d2", slot: 2 })], choices: [] })
+    const stored = await saved(service.id, { policies: [policy("had"), policy("other", { destination: "d2", slot: 2 })], choices: [], commands: [] })
     await setDestinationClosed(db, ADMIN, "d1", true)
     const [had, other] = stored.policies
     if (had === undefined || other === undefined) throw new Error("no policies")
 
-    expect(await refused(service.id, { policies: [had, other, policy("new", { slot: 3 })], choices: [] })).toMatchObject([{ policy: "new" }])
-    expect(await refused(service.id, { policies: [had, { ...other, destination: "d1" }], choices: [] })).toMatchObject([{ policy: other.id }])
-    expect((await saved(service.id, { policies: [{ ...had, name: "renamed" }, other], choices: [] })).policies[0]?.destination).toBe("d1")
+    expect(await refused(service.id, { policies: [had, other, policy("new", { slot: 3 })], choices: [], commands: [] })).toMatchObject([{ policy: "new" }])
+    expect(await refused(service.id, { policies: [had, { ...other, destination: "d1" }], choices: [], commands: [] })).toMatchObject([{ policy: other.id }])
+    expect((await saved(service.id, { policies: [{ ...had, name: "renamed" }, other], choices: [], commands: [] })).policies[0]?.destination).toBe("d1")
   })
 
   it("refuses a new choice for a directory that no scan result in use has", async () => {
@@ -310,23 +310,23 @@ describe("savePlan and readPlan", () => {
     await scanned(service.id, { root: "/data/sub", at: "2026-12-21T00:00:00Z" }, ["x"])
 
     for (const [path, host] of [["/data/a", "host-a"], ["/data/sub/y", "host-a"], ["/elsewhere", "host-a"], ["/data/sub/x", "host-z"], ["/data", "host-a"]] as const) {
-      expect(await refused(service.id, { policies: [policy("p")], choices: [choice(path, "p", host)] })).toMatchObject([{ directory: { host, path } }])
+      expect(await refused(service.id, { policies: [policy("p")], choices: [choice(path, "p", host)], commands: [] })).toMatchObject([{ directory: { host, path } }])
     }
-    await saved(service.id, { policies: [policy("p")], choices: [choice("/data/sub/x"), choice("/data/sub")] })
+    await saved(service.id, { policies: [policy("p")], choices: [choice("/data/sub/x"), choice("/data/sub")], commands: [] })
   })
 
   it("answers a path with a NUL character with a problem and not an error", async () => {
     const service = await seedService()
     await scanned(service.id, {}, ["a"])
 
-    expect(await savePlan(db, BY, service.id, 0, { policies: [policy("p")], choices: [choice("/data/a\u0000b")] }))
+    expect(await savePlan(db, BY, service.id, 0, { policies: [policy("p")], choices: [choice("/data/a\u0000b")], commands: [] }))
       .toMatchObject({ saved: false, stale: false })
   })
 
   it("keeps a choice that the plan had when its scan result is removed or does not have it any more", async () => {
     const service = await seedService()
     await scanned(service.id, {}, ["a", "b"])
-    await saved(service.id, { policies: [policy("p")], choices: [choice("/data/a")] })
+    await saved(service.id, { policies: [policy("p")], choices: [choice("/data/a")], commands: [] })
 
     await scanned(service.id, { at: "2026-12-25T00:00:00Z" }, ["b"])
     expect((await saved(service.id, await draftOf(service.id))).choices.map((one) => one.path)).toStrictEqual(["/data/a"])
@@ -343,6 +343,7 @@ describe("savePlan and readPlan", () => {
     const stored = await saved(service.id, {
       policies: [policy("p")],
       choices: [choice("/data/a/b/c"), choice("/data/a"), choice("/data/a/b"), choice("/data/z", null)],
+      commands: [],
     })
 
     expect(stored.choices.map((one) => one.path)).toStrictEqual(["/data/a"])
@@ -356,6 +357,7 @@ describe("savePlan and readPlan", () => {
     await saved(service.id, {
       policies: [policy("p")],
       choices: ["/srv/repo/runs/2025", "/srv/repo/a b", "/srv/repo/保存\u{1F600}", "/srv/whole"].map((path) => choice(path)),
+      commands: [],
     })
 
     expect(await namesOf(service.id)).toStrictEqual({
@@ -375,6 +377,7 @@ describe("savePlan and readPlan", () => {
     await saved(service.id, {
       policies: [policy("p"), policy("q", { slot: 2 })],
       choices: [choice("/two/x"), choice("/one/x"), choice("/one/x", "q", "host-0")],
+      commands: [],
     })
 
     expect(await namesOf(service.id)).toStrictEqual({ "host-0:/one/x": "x", "host-a:/one/x": "x-2", "host-a:/two/x": "x-3" })
@@ -384,7 +387,7 @@ describe("savePlan and readPlan", () => {
     const service = await seedService()
     await scanned(service.id, { root: "/z" }, ["x"])
     await scanned(service.id, { root: "/a" }, ["x", "y"])
-    await saved(service.id, { policies: [policy("p")], choices: [choice("/z/x")] })
+    await saved(service.id, { policies: [policy("p")], choices: [choice("/z/x")], commands: [] })
 
     const draft = await draftOf(service.id)
     const [first] = draft.policies
@@ -392,13 +395,26 @@ describe("savePlan and readPlan", () => {
     await saved(service.id, {
       policies: [{ ...first, name: "renamed" }, policy("q", { slot: 2 })],
       choices: [choice("/z/x", "q"), choice("/a/x", first.id), choice("/a", first.id), choice("/a/y", null)],
+      commands: [],
     })
 
     expect(await namesOf(service.id)).toStrictEqual({ "host-a:/z/x": "x", "host-a:/a": "a", "host-a:/a/y": null })
     // "/a/x" repeats "/a", so it is no source of its own.
     const again = await draftOf(service.id)
-    await saved(service.id, { policies: again.policies, choices: [...again.choices, choice("/a/x", again.policies[1]?.id ?? "")] })
+    await saved(service.id, { policies: again.policies, choices: [...again.choices, choice("/a/x", again.policies[1]?.id ?? "")], commands: [] })
     expect(await namesOf(service.id)).toStrictEqual({ "host-a:/z/x": "x", "host-a:/a": "a", "host-a:/a/y": null, "host-a:/a/x": "x-2" })
+  })
+
+  it("refuses a draft that names one stored policy twice, by ids that differ in their case", async () => {
+    const service = await seedService()
+    const stored = await saved(service.id, { policies: [policy("p")], choices: [], commands: [] })
+    const [p] = stored.policies
+    if (p === undefined) throw new Error("no policy")
+    // An id is a UUID, which the database compares without its case. One made of digits alone has no other case.
+    const twin = { ...p, id: p.id.toUpperCase() === p.id ? p.id : p.id.toUpperCase(), name: "q", slot: 2 }
+    expect(twin.id).not.toBe(p.id)
+
+    expect(await refused(service.id, { policies: [p, twin], choices: [], commands: [] })).toHaveLength(1)
   })
 
   it("keeps the ids of the policies, swaps their names and slots, and removes a policy with its choices", async () => {
@@ -407,6 +423,7 @@ describe("savePlan and readPlan", () => {
     const first = await saved(service.id, {
       policies: [policy("p"), policy("q", { slot: 2 })],
       choices: [choice("/data/a", "p"), choice("/data/b", "q")],
+      commands: [],
     })
     const [p, q] = first.policies
     if (p === undefined || q === undefined) throw new Error("no policies")
@@ -414,11 +431,12 @@ describe("savePlan and readPlan", () => {
     const second = await saved(service.id, {
       policies: [{ ...p, name: "q", slot: 2 }, { ...q, name: "p", slot: 1 }],
       choices: (await draftOf(service.id)).choices,
+      commands: [],
     })
     expect(second.policies).toStrictEqual([{ ...p, name: "q", slot: 2 }, { ...q, name: "p", slot: 1 }])
     expect(second.choices).toStrictEqual(first.choices)
 
-    const third = await saved(service.id, { policies: second.policies.slice(1), choices: [choice("/data/b", q.id)] })
+    const third = await saved(service.id, { policies: second.policies.slice(1), choices: [choice("/data/b", q.id)], commands: [] })
     expect(third.policies.map((one) => one.id)).toStrictEqual([q.id])
     expect(await db.select().from(planChoice)).toHaveLength(1)
   })
@@ -427,7 +445,7 @@ describe("savePlan and readPlan", () => {
     const service = await seedService()
     const before = await db.select().from(event).orderBy(asc(event.id))
 
-    await saved(service.id, { policies: [policy("p")], choices: [] })
+    await saved(service.id, { policies: [policy("p")], choices: [], commands: [] })
 
     expect(await db.select().from(event).orderBy(asc(event.id))).toStrictEqual(before)
   })
@@ -436,14 +454,14 @@ describe("savePlan and readPlan", () => {
     const mine = await seedService("mine")
     const theirs = await seedService("theirs")
     await scanned(theirs.id, {}, ["a"])
-    await saved(theirs.id, { policies: [policy("p")], choices: [choice("/data/a")] })
+    await saved(theirs.id, { policies: [policy("p")], choices: [choice("/data/a")], commands: [] })
     const before = await readPlan(db, theirs.id)
     const stolen = await draftOf(theirs.id)
 
     expect(await readPlan(db, mine.id)).toBeNull()
     // Nothing of the scan results of the other service makes a directory mine.
     expect(await refused(mine.id, stolen)).not.toHaveLength(0)
-    const stored = await saved(mine.id, { policies: stolen.policies, choices: [] })
+    const stored = await saved(mine.id, { policies: stolen.policies, choices: [], commands: [] })
 
     expect(stored.policies[0]?.id).not.toBe(stolen.policies[0]?.id)
     expect(await readPlan(db, theirs.id)).toStrictEqual(before)
@@ -456,7 +474,7 @@ describe("deleteScan", () => {
     const theirs = await seedService("theirs")
     await scanned(mine.id, {}, ["a"])
     await scanned(theirs.id, {}, ["a"])
-    await saved(mine.id, { policies: [policy("p")], choices: [choice("/data/a")] })
+    await saved(mine.id, { policies: [policy("p")], choices: [choice("/data/a")], commands: [] })
 
     for (const id of [(await scanOf(theirs.id)).id, "", "x", "' or 1=1 --", "00000000-0000-4000-8000-000000000000"]) {
       expect(await deleteScan(db, mine.id, id)).toBe(false)
@@ -510,7 +528,7 @@ describe("quietTimes", () => {
   async function planned(label: string, over: Partial<Policy> = {}, copies = true): Promise<string> {
     const service = await seedService(label)
     await scanned(service.id, {}, ["a"])
-    await saved(service.id, { policies: [policy("daily", over)], choices: copies ? [choice("/data/a", "daily")] : [] })
+    await saved(service.id, { policies: [policy("daily", over)], choices: copies ? [choice("/data/a", "daily")] : [], commands: [] })
     return service.id
   }
 
@@ -564,5 +582,246 @@ describe("quietTimes", () => {
 
     await planned("weekly 6", { everyDays: 7, weekday: 0 })
     expect(await busyAt()).toStrictEqual([2])
+  })
+})
+
+function command(id: string, by: string | null = null, over: Partial<Command> = {}): Command {
+  return { id, policy: by, line: `run ${id}`, cwd: "", env: "", timeout: "", ...over }
+}
+
+/** The commands as `policy name: line`, which does not depend on the ids that the database makes. */
+function linesOf(stored: { commands: Command[], policies: Policy[] }): [string | null, string][] {
+  const names = new Map(stored.policies.map((one) => [one.id, one.name]))
+  return stored.commands.map((one) => [one.policy === null ? null : names.get(one.policy) ?? "?", one.line])
+}
+
+describe("the commands of a saved plan", () => {
+  const two = [policy("new-1", { name: "first" }), policy("new-2", { name: "second", slot: 2 })]
+
+  it("come back in the order that they run in, whatever order they were sent in", async () => {
+    const service = await seedService()
+
+    const stored = await saved(service.id, {
+      policies: two,
+      choices: [],
+      commands: [
+        command("e", "new-2", { line: "second a" }),
+        command("d", "new-1", { line: "first a" }),
+        command("c", null, { line: "every b" }),
+        command("b", "new-2", { line: "second b" }),
+        command("a", null, { line: "every a" }),
+        command("f", "new-1", { line: "first b" }),
+      ],
+    })
+
+    expect(linesOf(stored)).toStrictEqual([
+      [null, "every b"],
+      [null, "every a"],
+      ["first", "first a"],
+      ["first", "first b"],
+      ["second", "second a"],
+      ["second", "second b"],
+    ])
+    expect(new Set(stored.commands.map((one) => one.id)).size).toBe(6)
+  })
+
+  it("keeps the order and the policies when the plan that was read is saved again", async () => {
+    const service = await seedService()
+    const first = await saved(service.id, { policies: two, choices: [], commands: [command("a", "new-2"), command("b", "new-1"), command("c")] })
+
+    const second = await saved(service.id, await draftOf(service.id))
+
+    expect(second.commands).toStrictEqual(first.commands)
+    expect(second.policies).toStrictEqual(first.policies)
+  })
+
+  it("follow the new order of the policies", async () => {
+    const service = await seedService()
+    await saved(service.id, { policies: two, choices: [], commands: [command("a", "new-1"), command("b", "new-2")] })
+    const draft = await draftOf(service.id)
+
+    const stored = await saved(service.id, { ...draft, policies: [...draft.policies].reverse() })
+
+    expect(linesOf(stored)).toStrictEqual([["second", "run b"], ["first", "run a"]])
+  })
+
+  it("are under the real id of a policy that the draft names by a made-up id", async () => {
+    const service = await seedService()
+
+    const stored = await saved(service.id, { policies: two, choices: [], commands: [command("new-1", "new-1")] })
+
+    const [first] = stored.policies
+    expect(first?.id).not.toBe("new-1")
+    expect(stored.commands.map((one) => one.policy)).toStrictEqual([first?.id])
+  })
+
+  it("go away with their policy, and stay with a policy that gets another name", async () => {
+    const service = await seedService()
+    await saved(service.id, { policies: two, choices: [], commands: [command("a"), command("b", "new-1"), command("c", "new-2")] })
+    const draft = await draftOf(service.id)
+    const [first, second] = draft.policies
+    if (first === undefined || second === undefined) throw new Error("no policies")
+
+    const renamed = await saved(service.id, { ...draft, policies: [{ ...first, name: "renamed" }, second] })
+    expect(linesOf(renamed)).toStrictEqual([[null, "run a"], ["renamed", "run b"], ["second", "run c"]])
+
+    const removed = await saved(service.id, { policies: [second], choices: [], commands: renamed.commands.filter((one) => one.policy !== first.id) })
+    expect(linesOf(removed)).toStrictEqual([[null, "run a"], ["second", "run c"]])
+  })
+
+  it("are refused when they name a policy that the save removes", async () => {
+    const service = await seedService()
+    await saved(service.id, { policies: two, choices: [], commands: [command("a", "new-1")] })
+    const draft = await draftOf(service.id)
+
+    expect(await refused(service.id, { ...draft, policies: draft.policies.slice(1) })).not.toHaveLength(0)
+  })
+
+  it.each<[string, Partial<Command>]>([
+    ["quotes, backslashes and dollars", { line: `pg_dump "$DB" | gzip > '/a b/c\\d.gz' && echo \\$HOME \`date\` $(id); true #x` }],
+    ["characters outside ASCII", { line: "echo 保存 \u{1F600} é \u2028 \uFEFF end" }],
+    ["spaces around the line and a tab in it", { line: "  true\t;  " }],
+    ["the longest line", { line: "x".repeat(MAX_COMMAND_LINE) }],
+    ["several lines of variables", { env: "A=1\nB= two = 2 \n\nC=\"$x\\\\\"\r\nD=保存\n", cwd: "/srv/a b/保存", timeout: "1h30m" }],
+    ["the longest text of variables", { env: `A=${"v".repeat(MAX_COMMAND_LINE - 2)}` }],
+  ])("keeps %s as it was typed", async (_what, over) => {
+    const service = await seedService()
+
+    const stored = await saved(service.id, { policies: two, choices: [], commands: [command("a", null, over), command("a2", "new-1", { line: "run a", ...over })] })
+
+    const { id: _id, policy: _policy, ...typed } = command("a", null, over)
+    expect(stored.commands.map(({ id: _other, policy: _of, ...rest }) => rest)).toStrictEqual([typed, typed])
+  })
+
+  it("keeps any line that the screen can send", async () => {
+    const line = fc.string({ unit: "binary", minLength: 1, maxLength: 80 })
+      .filter((text) => text.trim() !== "" && !/[\r\n]/.test(text) && !text.includes("\u0000") && text.isWellFormed())
+    await fc.assert(fc.asyncProperty(fc.array(line, { minLength: 1, maxLength: 4 }), async (lines) => {
+      await emptyDatabase()
+      const service = await seedService()
+
+      const stored = await saved(service.id, { policies: [], choices: [], commands: lines.map((one, index) => command(`new-${index}`, null, { line: one })) })
+
+      expect(stored.commands.map((one) => one.line)).toStrictEqual(lines)
+    }), { numRuns: 25 })
+  })
+
+  it("takes the most commands that a plan can have", async () => {
+    const service = await seedService()
+
+    const stored = await saved(service.id, { policies: [], choices: [], commands: Array.from({ length: MAX_COMMANDS }, (_, index) => command(`new-${index}`)) })
+
+    expect(stored.commands.map((one) => one.line)).toStrictEqual(Array.from({ length: MAX_COMMANDS }, (_, index) => `run new-${index}`))
+  })
+})
+
+describe("saving a wrong command or a wrong value of a policy", () => {
+  const good = policy("p")
+
+  it.each<[string, Plan]>([
+    ...([
+      ["an empty line", { line: "" }],
+      ["a line of spaces", { line: "  \t " }],
+      ["a line with a newline", { line: "a\nb" }],
+      ["a line with a carriage return", { line: "a\rb" }],
+      ["a line that is too long", { line: "x".repeat(MAX_COMMAND_LINE + 1) }],
+      ["a relative directory", { cwd: "srv" }],
+      ["a directory with a newline", { cwd: "/srv\n" }],
+      ["a variable with no =", { env: "A" }],
+      ["a variable with a bad name", { env: "1A=x" }],
+      ["a variable twice", { env: "A=1\nA=2" }],
+      ["variables that are too long", { env: `A=${"v".repeat(MAX_COMMAND_LINE)}` }],
+      ["a time of zero", { timeout: "0s" }],
+      ["a time with no unit", { timeout: "30" }],
+    ] satisfies [string, Partial<Command>][]).map(([what, over]): [string, Plan] => [what, { policies: [good], choices: [], commands: [command("c", null, over)] }]),
+    ["too many commands", { policies: [], choices: [], commands: Array.from({ length: MAX_COMMANDS + 1 }, (_, index) => command(`c${index}`)) }],
+    ["two commands of one id", { policies: [good], choices: [], commands: [command("c"), command("c", "p")] }],
+    ["a command of a policy that is not there", { policies: [good], choices: [], commands: [command("c", "q")] }],
+    ...([
+      ["101 percent", { maxRemoved: 101 }],
+      ["-1 percent", { maxRemoved: -1 }],
+      ["1.5 percent", { maxRemoved: 1.5 }],
+      ["a relative lock file", { lockFile: "a.lock" }],
+      ["a relative key file", { credentialsFile: "key" }],
+    ] satisfies [string, Partial<Policy>][]).map(([what, over]): [string, Plan] => [what, { policies: [{ ...good, ...over }], choices: [], commands: [] }]),
+  ])("stores nothing for %s, and the revision stays", async (_what, draft) => {
+    const service = await seedService()
+    await saved(service.id, { policies: [policy("kept")], choices: [], commands: [command("kept")] })
+
+    // `refused` also compares the whole stored plan, with its revision, before and after.
+    expect(await refused(service.id, draft)).not.toHaveLength(0)
+    expect((await readPlan(db, service.id))?.revision).toBe(1)
+  })
+})
+
+describe("the values of a policy that its row shows when it is open", () => {
+  beforeEach(async () => {
+    await createDestination(db, ADMIN, { ...registered("s3"), place: { type: "s3", endpoint: "https://s3.example.jp", bucket: "b", prefix: null, region: null, storageClass: null } })
+    await createDestination(db, ADMIN, { ...registered("remote"), place: { type: "remote", host: "backup", path: "/srv/backup" } })
+  })
+
+  it.each([0, 1, 50, 100, null])("stores a limit of %s of the files that a run removes", async (maxRemoved) => {
+    const service = await seedService()
+
+    const stored = await saved(service.id, { policies: [policy("p", { maxRemoved })], choices: [], commands: [] })
+
+    expect(stored.policies[0]?.maxRemoved).toBe(maxRemoved)
+    expect((await saved(service.id, await draftOf(service.id))).policies[0]?.maxRemoved).toBe(maxRemoved)
+  })
+
+  it("stores the lock file, and takes it away again", async () => {
+    const service = await seedService()
+    const lockFile = "/var/lock/a b/保存 $x.lock"
+
+    const stored = await saved(service.id, { policies: [policy("p", { lockFile })], choices: [], commands: [] })
+    expect(stored.policies[0]?.lockFile).toBe(lockFile)
+
+    const draft = await draftOf(service.id)
+    const after = await saved(service.id, { ...draft, policies: draft.policies.map((one) => ({ ...one, lockFile: "" })) })
+    expect(after.policies[0]?.lockFile).toBe("")
+  })
+
+  it.each([
+    ["s3", "/etc/zuke/key"],
+    ["remote", ""],
+    ["d1", ""],
+    [null, ""],
+  ])("stores the key file of a policy of the destination %s as %j", async (destination, kept) => {
+    const service = await seedService()
+
+    const stored = await saved(service.id, { policies: [policy("p", { destination, credentialsFile: "/etc/zuke/key" })], choices: [], commands: [] })
+
+    expect(stored.policies[0]?.credentialsFile).toBe(kept)
+  })
+
+  it("drops the key file when the policy changes from s3 to local, and does not bring it back", async () => {
+    const service = await seedService()
+    await saved(service.id, { policies: [policy("p", { destination: "s3", credentialsFile: "/etc/zuke/key" })], choices: [], commands: [] })
+    const draft = await draftOf(service.id)
+
+    const local = await saved(service.id, { ...draft, policies: draft.policies.map((one) => ({ ...one, destination: "d1" })) })
+    expect(local.policies[0]?.credentialsFile).toBe("")
+
+    const again = await draftOf(service.id)
+    const back = await saved(service.id, { ...again, policies: again.policies.map((one) => ({ ...one, destination: "s3" })) })
+    expect(back.policies[0]?.credentialsFile).toBe("")
+  })
+
+  it("keeps the values of each policy with that policy", async () => {
+    const service = await seedService()
+
+    const stored = await saved(service.id, {
+      policies: [
+        policy("p", { destination: "s3", maxRemoved: 10, lockFile: "/p.lock", credentialsFile: "/p.key" }),
+        policy("q", { slot: 2, destination: "s3", maxRemoved: null, lockFile: "", credentialsFile: "" }),
+      ],
+      choices: [],
+      commands: [],
+    })
+
+    expect(stored.policies.map((one) => [one.name, one.maxRemoved, one.lockFile, one.credentialsFile])).toStrictEqual([
+      ["p", 10, "/p.lock", "/p.key"],
+      ["q", null, "", ""],
+    ])
   })
 })

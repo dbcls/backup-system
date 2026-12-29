@@ -99,9 +99,15 @@ Zuke は、実行の設定を管理して出力するための app である。�
 ### `sources[]`
 
 - 担当者がポリシーを選んだ directory が、`sources[]` の 1 つになる。`path` は、directory の絶対 path である。
-- `exclude` には、下の directory のうち、担当者が別の選択をした directory を、`path` からの相対 path で書く。末尾に `/` を付け、名前の `*`、`?`、`[`、`\` の前に `\` を付ける ([config.md](config.md) の「exclude のパターン」)。別の選択をした directory の、さらに下の directory は書かない。`zuke run` が、パターンに合った directory の下をたどらないためである。
+- `exclude` には、下の directory のうち、担当者が別の選択をした directory を、`path` からの相対 path で書く。末尾に `/` を付け、名前の `*`、`?`、`[`、`\` の前と、パターンの先頭の `!` の前に、`\` を付ける ([config.md](config.md) の「exclude のパターン」)。別の選択をした directory の、さらに下の directory は書かない。`zuke run` が、パターンに合った directory の下をたどらないためである。
 - `name` は、scan した directory からの相対 path の `/` を `-` に変え、使えない文字を `_` に変えた名前である。scan した directory そのものの `name` は、directory の名前である。サービスの中で同じ名前になるときは、後から選んだ directory の名前に、番号を付ける。
 - Zuke server は、`name` を、担当者がその directory にポリシーを選んで最初に保存したときに決めて保存し、directory がポリシーで写されている間は変えない。`name` が変わると、`zuke run` が、その directory の全てを送り直すためである。
+
+### `before[]`
+
+- `before[].command` は、`["/bin/sh", "-c", "<担当者が入力した行>"]` である。Zuke server は、入力された行を、分けず、変えずに書く。`zuke` は、コマンドを shell を通さずに実行するので ([config.md](config.md) の「field」)、pipe とリダイレクトが働くように、shell を明示する。
+- `/bin/sh` は、cron が crontab の行を渡す shell と同じである。違いは `%` である。cron は、行の `\%` を `%` に直してから shell に渡す。Zuke server は行を変えないので、担当者は、`%` の前に `\` を書かない。
+- どのポリシーの実行でも実行するコマンドは、全てのホストの実行の設定の、トップレベルの `before[]` に書く。調整した内容が、サービスに 1 つのためである。
 
 ### crontab の行
 

@@ -264,7 +264,12 @@ async function planned(serviceId: string, plan: Plan): Promise<void> {
 
 /** A policy of a sample plan. The id is the name: a sample plan is saved once. */
 function policy(name: string, slot: number, everyDays: number, keepSnapshots: number, destination: string | null, startMinute: number): Plan["policies"][number] {
-  return { id: name, name, everyDays, keepSnapshots, destination, startMinute, weekday: everyDays === 7 ? 0 : null, slot }
+  return { id: name, name, everyDays, keepSnapshots, destination, startMinute, weekday: everyDays === 7 ? 0 : null, slot, maxRemoved: null, lockFile: "", credentialsFile: "" }
+}
+
+/** A command of a sample plan, for the runs of the policy of that name, or of every policy. */
+function before(policy: string | null, line: string, more: { cwd?: string, env?: string, timeout?: string } = {}): Plan["commands"][number] {
+  return { id: `${policy ?? ""} ${line}`, policy, line, cwd: more.cwd ?? "", env: more.env ?? "", timeout: more.timeout ?? "" }
 }
 
 async function add(accountName: string): Promise<void> {
@@ -328,8 +333,16 @@ async function add(accountName: string): Promise<void> {
     policies: [
       // Two other services start at the same destination at two o'clock too.
       policy("daily", 1, 1, 30, "nii-object", 2 * 60),
-      policy("weekly", 2, 7, 8, "kashiwa-tape", 1 * 60 + 10),
-      policy("monthly", 3, 31, 12, "aws-glacier-ir", 4 * 60 + 20),
+      // Each of the values that the open row of a policy has, on one policy or another.
+      { ...policy("weekly", 2, 7, 8, "kashiwa-tape", 1 * 60 + 10), maxRemoved: 80, lockFile: "/var/lock/humandbs/zuke-weekly.lock" },
+      { ...policy("monthly", 3, 31, 12, "aws-glacier-ir", 4 * 60 + 20), credentialsFile: "/home/humandbs/.config/zuke/aws.credentials" },
+    ],
+    // One for every policy, two for one policy with a pipe in the second, and one with every value typed.
+    commands: [
+      before(null, "/home/humandbs/bin/wait-for-batch.sh"),
+      before("daily", "pg_dump -Fc humandbs > /data/humandbs/backup/db/humandbs.dump", { env: "TZ=Asia/Tokyo\nPGHOST=localhost", timeout: "2h" }),
+      before("daily", "mysqldump --all-databases | gzip > /home/humandbs/backup/dump/all.sql.gz"),
+      before("weekly", "find logs -name '*.tmp' -delete", { cwd: "/data/humandbs", timeout: "30m" }),
     ],
     choices: [
       { host: "a014", path: "/data/humandbs/backup/db", policy: "daily" },
@@ -364,6 +377,7 @@ async function add(accountName: string): Promise<void> {
   await planned(search, {
     policies: [policy("daily", 1, 1, 14, "nii-object", 2 * 60)],
     choices: [{ host: "search01", path: "/srv/search/index", policy: "daily" }],
+    commands: [],
   })
 
   // One host of two could not read some files.
@@ -382,6 +396,8 @@ async function add(accountName: string): Promise<void> {
       { host: "arc1", path: "/data/archive/current", policy: "daily" },
       { host: "arc2", path: "/data/archive/current", policy: "daily-arc2" },
     ],
+    // A command for every policy is in the configuration files of both hosts.
+    commands: [before(null, "/opt/archive/bin/flush.sh", { timeout: "10m" })],
   })
 
   // A run is going on.
@@ -394,6 +410,7 @@ async function add(accountName: string): Promise<void> {
   await planned(submission, {
     policies: [policy("daily", 1, 1, 30, "nii-object", 2 * 60 + 10)],
     choices: [{ host: "sub-app1", path: "/home/submission/backup", policy: "daily" }],
+    commands: [],
   })
 
   // Registered and scanned, by a `zuke` that does not count the small files. No plan yet, and nothing was copied.

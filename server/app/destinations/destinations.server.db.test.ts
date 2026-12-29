@@ -310,13 +310,13 @@ describe("deleteDestination", () => {
 })
 
 describe("a destination that a plan points to", () => {
-  const POLICY = { id: "p", name: "daily", everyDays: 1, keepSnapshots: 30, destination: S3.name, startMinute: 0, weekday: null, slot: 1 }
+  const POLICY = { id: "p", name: "daily", everyDays: 1, keepSnapshots: 30, destination: S3.name, startMinute: 0, weekday: null, slot: 1, maxRemoved: null, lockFile: "", credentialsFile: "" }
 
   async function planned() {
     await createDestination(db, ADMIN, S3)
     await createDestination(db, ADMIN, REMOTE)
     const service = await seedService()
-    expect(await savePlan(db, ADMIN, service.id, 0, { policies: [POLICY], choices: [] })).toStrictEqual({ saved: true })
+    expect(await savePlan(db, ADMIN, service.id, 0, { policies: [POLICY], choices: [], commands: [] })).toStrictEqual({ saved: true })
     return service
   }
 
@@ -334,7 +334,7 @@ describe("a destination that a plan points to", () => {
 
   it("is deleted once no policy points to it", async () => {
     const service = await planned()
-    await savePlan(db, ADMIN, service.id, 1, { policies: [{ ...POLICY, destination: REMOTE.name }], choices: [] })
+    await savePlan(db, ADMIN, service.id, 1, { policies: [{ ...POLICY, destination: REMOTE.name }], choices: [], commands: [] })
 
     expect(await isInUse(db, S3.name)).toBe(false)
     expect(await deleteDestination(db, ADMIN, S3.name)).toBe("deleted")

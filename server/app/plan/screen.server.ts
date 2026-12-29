@@ -91,7 +91,7 @@ function firstPolicies(destinations: PlanDestination[], quiet: QuietTimes): Poli
   return FIRST_POLICIES.map((one, index) => {
     const startMinute = suggestedMinute(quietFor(quiet, only), taken, index)
     taken.push(startMinute)
-    return { ...one, id: `new-${index + 1}`, destination: only, startMinute, weekday: one.everyDays === WEEKLY ? 0 : null, slot: index + 1 }
+    return { ...one, id: `new-${index + 1}`, destination: only, startMinute, weekday: one.everyDays === WEEKLY ? 0 : null, slot: index + 1, maxRemoved: null, lockFile: "", credentialsFile: "" }
   })
 }
 
@@ -132,6 +132,7 @@ export async function planScreen(db: Executor, serviceId: string): Promise<PlanS
     trees,
     policies: stored?.policies ?? firstPolicies(shown, quiet),
     choices,
+    commands: stored?.commands ?? [],
     chosen: choices.flatMap((one) => {
       const row = chosen.get(directoryKey(one.host, one.path))
       return row === undefined ? [] : [{ ...row, host: one.host }]

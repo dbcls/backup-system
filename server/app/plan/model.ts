@@ -38,6 +38,34 @@ export interface Policy {
   weekday: number | null
   /** The number of the color of the policy, from 1. */
   slot: number
+  /** The most files that one run may remove, as a percentage of the files of the latest copy. Null leaves it to `zuke`. */
+  maxRemoved: number | null
+  /** The absolute path of the file that `zuke run` locks while it runs. Empty leaves it to `zuke`. */
+  lockFile: string
+  /** The absolute path of the file with the key of an S3 destination. Empty leaves it to `zuke`. */
+  credentialsFile: string
+}
+
+/**
+ * A command that `zuke run` runs before it copies, as an owner types it.
+ *
+ * **The commands of a plan are kept in the order that they run in**: the ones
+ * for every policy first, then the ones of each policy in the order of the
+ * policies, and in each group the order that the owner gave them.
+ */
+export interface Command {
+  /** What tells the commands of a plan apart on the screen. It is not stored: a plan that is read gets new ones. */
+  id: string
+  /** The id of the policy whose runs the command is for, or null for the runs of every policy. */
+  policy: string | null
+  /** One line for `/bin/sh -c`, as it is typed into a crontab. */
+  line: string
+  /** The absolute path of the directory that the command runs in. Empty is the directory that `zuke` runs in. */
+  cwd: string
+  /** The environment variables that are added, `NAME=value` on a line each. */
+  env: string
+  /** The longest time that `zuke` waits for the command, as a duration (`30m`). Empty leaves it to `zuke`. */
+  timeout: string
 }
 
 export interface Choice {
@@ -51,6 +79,15 @@ export interface Choice {
 export interface Plan {
   policies: Policy[]
   choices: Choice[]
+  commands: Command[]
+}
+
+/** The commands in the order that they run in. The order inside each group stays. */
+export function inRunOrder(commands: Command[], policies: Pick<Policy, "id">[]): Command[] {
+  const place = new Map(policies.map((one, index) => [one.id, index + 1]))
+  // A command of a policy that the plan does not have is refused when the plan is checked, and comes last here.
+  const rank = (one: Command): number => one.policy === null ? 0 : place.get(one.policy) ?? policies.length + 1
+  return commands.map((one, index) => ({ one, index })).sort((a, b) => rank(a.one) - rank(b.one) || a.index - b.index).map(({ one }) => one)
 }
 
 /** A directory of a host. A host name can have any character, so the two are joined as JSON. */

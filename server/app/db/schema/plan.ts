@@ -1,9 +1,26 @@
 import { sql } from "drizzle-orm"
-import { check, integer, pgTable, smallint, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core"
+import { check, integer, jsonb, pgTable, smallint, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core"
 
 import { instant, primaryId } from "./common"
 import { destination } from "./destination"
 import { service } from "./service"
+
+/**
+ * A command that `zuke run` runs before it copies, as an owner typed it: one
+ * line for a shell, the directory that it runs in, its environment variables
+ * as lines of `NAME=value`, and the time that `zuke` waits for it. An empty
+ * text is a value that the owner left to `zuke`.
+ *
+ * **The line is stored as it was typed**, so the screen shows it again as it
+ * was. It becomes the `command` of a configuration file when the file is
+ * written.
+ */
+export interface StoredCommand {
+  line: string
+  cwd: string
+  env: string
+  timeout: string
+}
 
 /**
  * What the owners of one service decided on the screen of the policies: one
@@ -18,10 +35,14 @@ import { service } from "./service"
  * not the configuration files, not the crontab lines. They are made whenever
  * they are shown, from the plan, the scan results and what the destinations
  * are at that moment.
+ *
+ * `before` are the commands before the copies of every policy, in the order
+ * that they run in.
  */
 export const plan = pgTable("plan", {
   serviceId: uuid().primaryKey().references(() => service.id, { onDelete: "cascade" }),
   revision: integer().notNull(),
+  before: jsonb().$type<StoredCommand[]>().notNull().default([]),
   savedAt: instant().notNull(),
   /** The name of the DDBJ account of the owner who saved last. */
   savedByName: text().notNull(),
@@ -49,6 +70,12 @@ export const plan = pgTable("plan", {
  * `slot` is the number of the color that the screens draw the policy with.
  * It stays with the policy, so removing one policy does not repaint the
  * others.
+ *
+ * `before` are the commands before the copies of this policy, in the order
+ * that they run in. `maxRemoved`, `lockFile` and `credentialsFile` are the
+ * fields of the same names of a configuration file, and null where the owner
+ * left the value to `zuke`. Only a policy of an S3 destination has a
+ * `credentialsFile`.
  */
 export const planPolicy = pgTable("plan_policy", {
   id: primaryId(),
@@ -62,12 +89,18 @@ export const planPolicy = pgTable("plan_policy", {
   slot: smallint().notNull(),
   /** The place of the policy in the list on the screen. */
   position: smallint().notNull(),
+  before: jsonb().$type<StoredCommand[]>().notNull().default([]),
+  /** A percentage. */
+  maxRemoved: smallint(),
+  lockFile: text(),
+  credentialsFile: text(),
 }, (t) => [
   unique().on(t.serviceId, t.name),
   unique().on(t.serviceId, t.slot),
   check("plan_policy_every_days", sql`${t.everyDays} between 1 and 31`),
   check("plan_policy_keep_snapshots", sql`${t.keepSnapshots} >= 1`),
   check("plan_policy_start_minute", sql`${t.startMinute} between 0 and 1439`),
+  check("plan_policy_max_removed", sql`${t.maxRemoved} between 0 and 100`),
   check("plan_policy_weekday", sql`(${t.everyDays} = 7 and ${t.weekday} between 0 and 6) or (${t.everyDays} <> 7 and ${t.weekday} is null)`),
 ])
 

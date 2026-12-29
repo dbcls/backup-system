@@ -61,11 +61,12 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 - `*.live.test.ts` とブラウザのテストは、開発用の database に書き込み、作った行を自分で消す。
 - ブラウザのテストは、Keycloak でログインせず、session の行を自分で作る。container の中のブラウザは `keycloak.localhost` を container 自身に解決し、Keycloak に届かないためである。ログインは `*.live.test.ts` が確かめる。
 - schema (`server/app/db/schema/`) を変えたら、`docker compose exec server npm run db:generate` で migration を `server/drizzle/` に作り、`npm run db:migrate:dev` で 2 つの database に適用する。migration は、適用の後に、Zuke server が接続する role の権限も設定し直す。追記だけにする表を足すときは、`server/app/db/grants.server.ts` に `REVOKE` を足す。
+- Zuke server が出力する実行の設定 (`server/app/plan/config.ts`) を変えたら、`npx vitest run -u app/plan/config.test.ts` で `server/app/plan/testdata/host-config.json` を書き直し、同じ内容を `cli/internal/config/testdata/zuke-server.json` に写す。`zuke` のテストが、Zuke server の出力を `zuke` が読めることを、このファイルで確かめるためである。2 つの container は、互いの directory を mount していない。
 - `Dockerfile` か `compose.yml` を変えたら、`docker compose build` と `docker compose up -d` で image と container を作り直す。container の中で手で入れた package は、container を作り直すと消える。
 - Zuke server の依存を変えたら、`docker compose exec server npm install` で `package-lock.json` を更新し、`docker compose restart server` で dev サーバーに読み込ませる。
 - `samples:add` は、サービスの状態ごとの見本のサービスと、実行の結果を入れ、渡した DDBJ account を担当者にする。その account でログインすると、一覧に表示される。見本のサービスは、名前が `zuke-samples` の担当者を持ち、`samples:remove` は、その担当者がいるサービスを消す。
 - `samples:add` は、見本のサービスが写している保存先と、通知先の見本も入れる。見本の保存先と通知先の名前は、`server/scripts/samples.ts` に並べてあり、`samples:remove` は、その名前の保存先と通知先を消す。
-- `samples:add` は、ポリシーの調整の画面の見本も入れる。directory の木がある scan の結果、同じホストで重なる scan の結果、調整した内容である。調整した内容の見本には、保存先の容量を超えるものと、ホストが 2 つのものがある。
+- `samples:add` は、ポリシーの調整の画面の見本も入れる。directory の木がある scan の結果、同じホストで重なる scan の結果、調整した内容である。調整した内容の見本には、保存先の容量を超えるもの、ホストが 2 つのもの、コピーの前のコマンドとポリシーの詳しい設定があるものがある。
 - dev サーバーも、最初の request を受けた 1 分後から、AWS の price list と、ドル・円の値を取得する。外部に接続できない場所では、既定の値で表示する。repo の直下の `.env` に `ZUKE_PRICE_FETCH=off` を書くと、取得しない。保存先を登録するときの取得も行わない。
 
 ## 画面の作り方
