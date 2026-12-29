@@ -11,18 +11,22 @@
  * **Only an owner changes a service.** An administrator who is not an owner
  * reads it and does not get its token.
  *
- * **Every change here is recorded** (`events.server.ts`), in the transaction
- * that makes it: registering, adding and removing an owner, a new token.
+ * **A change of who sees a service or of what may send for it is recorded**
+ * (`events.server.ts`), in the transaction that makes it: registering, adding
+ * and removing an owner, a new token. So is ending a service and taking the
+ * end back: an administrator removes the data of a service that ended. A new
+ * name and new links change none of these, and are not recorded.
  */
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 
 import { newServiceToken } from "~/api/token.server"
 import type { Actor } from "~/auth/actor.server"
 import type { Db, Executor } from "~/db/client.server"
-import { scan, scanDirectory, service, serviceOwner } from "~/db/schema"
+import { run, scan, scanDirectory, service, serviceOwner } from "~/db/schema"
 import { actorOf, type EventActor, recordEvent } from "~/events.server"
 
+import { type Link, shownLinks } from "./links"
 import { cleanAccountName } from "./names"
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -144,6 +148,93 @@ export async function createService(
  */
 export async function renameService(db: Executor, serviceId: string, label: string): Promise<void> {
   await db.update(service).set({ label }).where(eq(service.id, serviceId))
+}
+
+/** The links of a service, in the order that an owner put them in. */
+export async function linksOf(db: Executor, serviceId: string): Promise<Link[]> {
+  const [found] = await db.select({ links: service.links }).from(service).where(eq(service.id, serviceId))
+  return shownLinks(found?.links)
+}
+
+/** Replaces the links of a service with `links`, which a form sent and `cleanLinks` checked. */
+export async function saveLinks(db: Executor, serviceId: string, links: Link[]): Promise<void> {
+  await db.update(service).set({ links }).where(eq(service.id, serviceId))
+}
+
+/**
+ * Ends a service: its state is "ended" from now on, whatever its hosts send.
+ * Nothing of it is removed, and its token goes on working: the Zuke server
+ * cannot stop a host, and a result that is refused would hide that the data
+ * at the destination still grows. False when the service had ended already.
+ */
+export async function endService(db: Db, actor: EventActor, one: ServiceName): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const ended = await tx
+      .update(service)
+      .set({ endedAt: sql`now()` })
+      .where(and(eq(service.id, one.id), isNull(service.endedAt)))
+      .returning({ id: service.id })
+    if (ended.length === 0) return false
+    await recordEvent(tx, { actor: actorOf(actor), action: "end-service", subjectType: "service", subjectId: one.id, detail: { label: one.label } })
+    return true
+  })
+}
+
+/**
+ * Takes the end of a service back: its state is decided from its runs again.
+ * False when the service had not ended.
+ */
+export async function reopenService(db: Db, actor: EventActor, one: ServiceName): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // The row is locked first, so that the record says the time of the end that is taken back.
+    const [held] = await tx.select({ endedAt: service.endedAt }).from(service).where(eq(service.id, one.id)).for("update")
+    if (held === undefined || held.endedAt === null) return false
+    await tx.update(service).set({ endedAt: null }).where(eq(service.id, one.id))
+    await recordEvent(tx, {
+      actor: actorOf(actor),
+      action: "reopen-service",
+      subjectType: "service",
+      subjectId: one.id,
+      detail: { label: one.label, endedAt: held.endedAt.toISOString() },
+    })
+    return true
+  })
+}
+
+/** The newest run that arrived after its service ended. */
+export interface LateRun {
+  host: string
+  /** When the run started, by the clock of the host. */
+  startedAt: Date
+}
+
+/**
+ * The newest run of a service whose first request arrived after the service
+ * ended, or null. A host whose crontab still has the line goes on sending.
+ * The times that are compared are both by the clock of the Zuke server. A
+ * run that was going on when the service ended is not one of them. Nothing
+ * says whether the line is still there: the run stays the newest for ever.
+ */
+export async function lateRunOf(db: Executor, serviceId: string): Promise<LateRun | null> {
+  const [found] = await db
+    .select({ host: run.host, startedAt: run.startedAt })
+    .from(run)
+    .innerJoin(service, eq(service.id, run.serviceId))
+    .where(and(eq(run.serviceId, serviceId), isNotNull(service.endedAt), gt(run.receivedAt, service.endedAt)))
+    .orderBy(desc(run.receivedAt), desc(run.id))
+    .limit(1)
+  return found ?? null
+}
+
+/** The services among `serviceIds` that ended and sent a run after it that copies to the destination of the name. */
+export async function lateServicesAt(db: Executor, destinationName: string, serviceIds: string[]): Promise<Set<string>> {
+  if (serviceIds.length === 0) return new Set()
+  const rows = await db
+    .selectDistinct({ id: run.serviceId })
+    .from(run)
+    .innerJoin(service, eq(service.id, run.serviceId))
+    .where(and(inArray(run.serviceId, serviceIds), eq(run.destination, destinationName), isNotNull(service.endedAt), gt(run.receivedAt, service.endedAt)))
+  return new Set(rows.map((row) => row.id))
 }
 
 /** The token of a service, for an owner to put on a host. */

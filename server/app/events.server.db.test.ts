@@ -7,7 +7,7 @@ import { createSession } from "~/auth/session.server"
 import { getDb } from "~/db/client.server"
 import { emptyDatabase } from "~/db/_empty.server"
 import { event } from "~/db/schema"
-import { addOwner, createService, findService, reissueToken, removeOwner, tokenOf } from "~/services/services.server"
+import { addOwner, createService, endService, findService, reissueToken, removeOwner, reopenService, tokenOf } from "~/services/services.server"
 
 import { COMMAND_LINE_ACTOR, listEvents, recordEvent } from "./events.server"
 
@@ -195,6 +195,29 @@ describe("the record of the operations on a service", () => {
     })
     expect(JSON.stringify(all)).not.toContain(before)
     expect(JSON.stringify(all)).not.toContain(after)
+  })
+})
+
+describe("the record of the end of a service", () => {
+  it("is written by the role of the Zuke server, for the end and for taking it back", async () => {
+    const id = await createService(db, ALICE, { label: "my service", backup: true })
+    const one = { id, label: "my service" }
+
+    await endService(db, ALICE, one)
+    await reopenService(db, BOB, one)
+
+    const [, end, reopen] = await recorded()
+    expect(end).toStrictEqual({
+      actorSub: "sub-alice",
+      actorAccountName: "alice",
+      actorName: "Alice",
+      action: "end-service",
+      subjectType: "service",
+      subjectId: id,
+      detail: { label: "my service" },
+    })
+    expect(reopen).toMatchObject({ actorSub: "sub-bob", action: "reopen-service", subjectType: "service", subjectId: id, detail: { label: "my service" } })
+    expect(typeof reopen?.detail.endedAt).toBe("string")
   })
 })
 

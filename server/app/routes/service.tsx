@@ -1,6 +1,9 @@
 import { Outlet } from "react-router"
 
+import { loadConfig } from "~/config.server"
 import { getDb } from "~/db/client.server"
+import { failureOf } from "~/failure.server"
+import { differingHosts } from "~/plan/copies.server"
 import { seenService } from "~/services/access.server"
 import { summariesOf } from "~/services/state.server"
 import { ServiceStatusTag } from "~/services/status-view"
@@ -15,10 +18,21 @@ import type { Route } from "./+types/service"
  */
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { service } = await seenService(request, params.id)
-  const summary = (await summariesOf(getDb(), [service])).get(service.id)
+  const db = getDb()
+  const [summaries, differing] = await Promise.all([
+    summariesOf(db, [service]),
+    // The frame is around every screen of the service, the ones that repair a plan among them:
+    // a plan that no file can be made from costs the mark, and not the screens.
+    differingHosts(db, service, loadConfig(process.env).publicUrl).catch((error: unknown) => {
+      console.error("comparing the copies of the configuration files", failureOf(error))
+      return []
+    }),
+  ])
   return {
     service: { id: service.id, label: service.label, backup: service.backup, mine: service.mine },
-    status: summary?.status ?? "not-installed",
+    status: summaries.get(service.id)?.status ?? "not-installed",
+    /** How many hosts run something else than the plan says. */
+    differing: differing.length,
   }
 }
 
@@ -31,19 +45,21 @@ export function meta({ loaderData }: Route.MetaArgs) {
  * who is not an owner reads it. A service that is not backed up has nothing on
  * a host.
  */
-function tabsOf(service: { id: string, backup: boolean, mine: boolean }): TabItem[] {
+function tabsOf(service: { id: string, backup: boolean, mine: boolean }, differing: number): TabItem[] {
   const under = `/services/${service.id}`
   return [
     { label: "概要", to: under, end: true },
     ...(service.backup ? [{ label: "実行の履歴", to: `${under}/runs` }] : []),
     ...(service.backup && service.mine ? [{ label: "ポリシーの調整", to: `${under}/plan` }] : []),
-    ...(service.backup ? [{ label: "ホストへの導入", to: `${under}/setup` }] : []),
+    ...(service.backup
+      ? [{ label: "ホストへの導入", to: `${under}/setup`, ...(differing > 0 ? { mark: "実行の設定が、調整した内容と違うホストがあります" } : {}) }]
+      : []),
     ...(service.mine ? [{ label: "設定", to: `${under}/settings` }] : []),
   ]
 }
 
 export default function Service({ loaderData }: Route.ComponentProps) {
-  const { service, status } = loaderData
+  const { service, status, differing } = loaderData
 
   return (
     <Page>
@@ -57,7 +73,7 @@ export default function Service({ loaderData }: Route.ComponentProps) {
           <div className="mt-2 text-fs-body-sm text-ink-soft"><Mono>{service.id}</Mono></div>
         </div>
         <div className="mt-4 border-t border-border-soft px-3">
-          <Tabs label={`${service.label} の画面`} items={tabsOf(service)} />
+          <Tabs label={`${service.label} の画面`} items={tabsOf(service, differing)} />
         </div>
       </Card>
       <Outlet />

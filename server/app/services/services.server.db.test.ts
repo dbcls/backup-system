@@ -1,15 +1,16 @@
-import { eq } from "drizzle-orm"
+import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import fc from "fast-check"
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { serviceOfRequest } from "~/api/token.server"
 import { getDb } from "~/db/client.server"
 import { emptyDatabase } from "~/db/_empty.server"
-import { service, serviceOwner } from "~/db/schema"
+import { storeTestRun } from "~/db/_runs.server"
+import { event, run, service, serviceOwner } from "~/db/schema"
 
 import { cleanAccountName, cleanLabel, MAX_ACCOUNT_NAME, MAX_LABEL } from "./names"
 import { bindOwnerRows } from "./owners.server"
-import { addOwner, createService, findService, firstConfig, listServices, reissueToken, removeOwner, tokenOf } from "./services.server"
+import { addOwner, createService, endService, findService, firstConfig, lateRunOf, lateServicesAt, linksOf, listServices, reissueToken, removeOwner, reopenService, saveLinks, tokenOf } from "./services.server"
 
 const db = getDb()
 
@@ -295,6 +296,176 @@ describe("the token of a service", () => {
     const [row] = await db.select({ token: service.token }).from(service).where(eq(service.id, id))
 
     expect(row?.token).toBe(await tokenOf(db, id))
+  })
+})
+
+describe("the links of a service", () => {
+  it("come back as they were saved, in their order, and a save replaces them all", async () => {
+    const id = await createService(db, ALICE, { label: "s", backup: true })
+    const links = [{ name: "z", url: "https://z.example.jp/?a=1&b=2" }, { name: "a", url: "http://a.example.jp/戻す手順" }]
+
+    expect(await linksOf(db, id)).toStrictEqual([])
+    await saveLinks(db, id, links)
+    expect(await linksOf(db, id)).toStrictEqual(links)
+
+    await saveLinks(db, id, [...links].reverse())
+    expect(await linksOf(db, id)).toStrictEqual([...links].reverse())
+
+    await saveLinks(db, id, [])
+    expect(await linksOf(db, id)).toStrictEqual([])
+  })
+
+  it.each([
+    ["a script", "javascript:alert(1)"],
+    ["data", "data:text/html,x"],
+    ["no scheme", "example.jp"],
+    ["a space", "https://example.jp/a b"],
+    ["no host", "https://"],
+  ])("leaves out a stored row whose address is %s", async (_what, url) => {
+    const id = await createService(db, ALICE, { label: "s", backup: true })
+    await db.update(service).set({ links: [{ name: "bad", url }, { name: "good", url: "https://example.jp" }] }).where(eq(service.id, id))
+
+    expect(await linksOf(db, id)).toStrictEqual([{ name: "good", url: "https://example.jp" }])
+  })
+
+  it("is nothing for a stored value that is no list of names and addresses", async () => {
+    const id = await createService(db, ALICE, { label: "s", backup: true })
+
+    for (const stored of ["{}", "\"https://example.jp\"", "[null, 1, {\"url\": \"https://example.jp\"}]"]) {
+      await db.execute(sql`update service set links = ${stored}::jsonb where id = ${id}`)
+      expect(await linksOf(db, id)).toStrictEqual([])
+    }
+  })
+})
+
+/** The records of the end of services, oldest first. */
+async function endRecords() {
+  const rows = await db.select().from(event).where(inArray(event.action, ["end-service", "reopen-service"])).orderBy(asc(event.occurredAt))
+  return rows.map((row) => ({ action: row.action, subjectId: row.subjectId, actorSub: row.actorSub, detail: row.detail }))
+}
+
+async function endedAt(id: string): Promise<Date | null> {
+  const [row] = await db.select({ endedAt: service.endedAt }).from(service).where(eq(service.id, id))
+  return row?.endedAt ?? null
+}
+
+describe("ending a service", () => {
+  it("records one end, and says false the second time without moving the time", async () => {
+    const id = await createService(db, ALICE, { label: "s", backup: true })
+
+    expect(await endService(db, ALICE, named(id))).toBe(true)
+    const first = await endedAt(id)
+    expect(await endService(db, BOB, named(id))).toBe(false)
+
+    expect(first).not.toBeNull()
+    expect(await endedAt(id)).toStrictEqual(first)
+    expect(await endRecords()).toStrictEqual([{ action: "end-service", subjectId: id, actorSub: "sub-alice", detail: { label: "a service" } }])
+  })
+
+  it("records one end when two end it at the same moment", async () => {
+    const id = await createService(db, ALICE, { label: "s", backup: true })
+
+    const outcomes = await Promise.all([endService(db, ALICE, named(id)), endService(db, BOB, named(id))])
+
+    expect(outcomes.sort()).toStrictEqual([false, true])
+    expect(await endRecords()).toHaveLength(1)
+  })
+
+  it("keeps the token", async () => {
+    const id = await createService(db, ALICE, { label: "s", backup: true })
+    const before = await tokenOf(db, id)
+
+    await endService(db, ALICE, named(id))
+
+    expect(await serviceOfRequest(db, withToken(before))).toBe(id)
+  })
+
+  it("says false and records nothing for taking back an end that there is not", async () => {
+    const id = await createService(db, ALICE, { label: "s", backup: true })
+
+    expect(await reopenService(db, ALICE, named(id))).toBe(false)
+    expect(await reopenService(db, ALICE, named(ABSENT))).toBe(false)
+    expect(await endService(db, ALICE, named(ABSENT))).toBe(false)
+    expect(await endRecords()).toStrictEqual([])
+  })
+
+  it("takes the end back and records the time that the end had", async () => {
+    const id = await createService(db, ALICE, { label: "s", backup: true })
+    await endService(db, ALICE, named(id))
+    const ended = await endedAt(id)
+
+    expect(await reopenService(db, BOB, named(id))).toBe(true)
+    expect(await reopenService(db, BOB, named(id))).toBe(false)
+
+    expect(await endedAt(id)).toBeNull()
+    expect((await endRecords()).slice(1)).toStrictEqual([{ action: "reopen-service", subjectId: id, actorSub: "sub-bob", detail: { label: "a service", endedAt: ended?.toISOString() } }])
+  })
+})
+
+describe("the runs that arrive after a service ended", () => {
+  const END = new Date("2026-12-10T00:00:00Z")
+
+  async function arrived(serviceId: string, minute: number, receivedAt: string, more: { status?: "success" | "skipped", host?: string, destination?: string } = {}): Promise<void> {
+    const runId = await storeTestRun(serviceId, {
+      minute,
+      status: more.status ?? "success",
+      host: more.host,
+      policies: [{ name: "daily", destination: { name: more.destination ?? "d1" } }],
+    })
+    await db.update(run).set({ receivedAt: new Date(receivedAt) }).where(and(eq(run.serviceId, serviceId), eq(run.id, runId)))
+  }
+
+  async function ended(label = "s"): Promise<string> {
+    const id = await createService(db, ALICE, { label, backup: true })
+    await db.update(service).set({ endedAt: END }).where(eq(service.id, id))
+    return id
+  }
+
+  it("are none for a service that has not ended", async () => {
+    const id = await createService(db, ALICE, { label: "s", backup: true })
+    await arrived(id, 1, "2026-12-20T00:00:00Z")
+
+    expect(await lateRunOf(db, id)).toBeNull()
+    expect(await lateServicesAt(db, "d1", [id])).toStrictEqual(new Set())
+  })
+
+  it("are none when every run arrived before the end or at it", async () => {
+    const id = await ended()
+    await arrived(id, 1, "2026-12-09T23:59:59Z")
+    await arrived(id, 2, END.toISOString())
+
+    expect(await lateRunOf(db, id)).toBeNull()
+    expect(await lateServicesAt(db, "d1", [id])).toStrictEqual(new Set())
+  })
+
+  it("give the one that arrived last, whatever the clocks of the hosts say", async () => {
+    const id = await ended()
+    await arrived(id, 500, "2026-12-11T00:00:00Z", { host: "host-a" })
+    await arrived(id, 2, "2026-12-12T00:00:00Z", { host: "host-b" })
+
+    expect(await lateRunOf(db, id)).toStrictEqual({ host: "host-b", startedAt: new Date("2026-12-01T00:02:00Z") })
+  })
+
+  it("count a run that was skipped", async () => {
+    const id = await ended()
+    await arrived(id, 1, "2026-12-11T00:00:00Z", { status: "skipped" })
+
+    expect(await lateRunOf(db, id)).toMatchObject({ host: "host-a" })
+    expect(await lateServicesAt(db, "d1", [id])).toStrictEqual(new Set([id]))
+  })
+
+  it("name a destination only by the runs that copy to it, among the services that are asked for", async () => {
+    const late = await ended("late")
+    const elsewhere = await ended("late elsewhere")
+    const unasked = await ended("not asked for")
+    await arrived(late, 1, "2026-12-11T00:00:00Z")
+    await arrived(elsewhere, 2, "2026-12-09T00:00:00Z")
+    await arrived(elsewhere, 3, "2026-12-11T00:00:00Z", { destination: "d2" })
+    await arrived(unasked, 4, "2026-12-11T00:00:00Z")
+
+    expect(await lateServicesAt(db, "d1", [late, elsewhere])).toStrictEqual(new Set([late]))
+    expect(await lateServicesAt(db, "d1", [])).toStrictEqual(new Set())
+    expect(await lateRunOf(db, late)).not.toBeNull()
   })
 })
 

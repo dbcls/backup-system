@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 
+import { eq } from "drizzle-orm"
 import { type ActionFunction, createStaticHandler, type LoaderFunction } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -10,10 +11,11 @@ import { createSession, sessionCookie } from "~/auth/session.server"
 import { getDb } from "~/db/client.server"
 import { emptyDatabase } from "~/db/_empty.server"
 import { runIdOf, storeTestRun } from "~/db/_runs.server"
+import { hostConfig, run as runRow, service } from "~/db/schema"
 import { createDestination } from "~/destinations/destinations.server"
 import { COMMAND_LINE_ACTOR } from "~/events.server"
 import { readPlan, savePlan } from "~/plan/plan.server"
-import { addOwner, createService, findService, tokenOf } from "~/services/services.server"
+import { addOwner, createService, findService, linksOf, tokenOf } from "~/services/services.server"
 
 import * as home from "./home"
 import * as frame from "./service"
@@ -58,6 +60,9 @@ async function signedIn(person: typeof ALICE): Promise<string> {
   return sessionCookie(await createSession(db, { ...person, idToken: "t" })).split(";")[0] ?? ""
 }
 
+/** The fields of a form. Pairs, for a name that a form sends more than once. */
+type Fields = Record<string, string> | [string, string][]
+
 interface Answer {
   status: number
   location: string | null
@@ -69,7 +74,7 @@ interface Answer {
  * same way. The route is the deepest one of the address, or the one named:
  * the frame of a service is at the address of its overview.
  */
-async function ask(path: string, cookie: string | null, fields?: Record<string, string>, routeId?: string): Promise<Answer> {
+async function ask(path: string, cookie: string | null, fields?: Fields, routeId?: string): Promise<Answer> {
   const headers = new Headers()
   if (cookie !== null) headers.set("cookie", cookie)
   const request = new Request(`https://zuke.example.jp${path}`, fields === undefined
@@ -356,7 +361,7 @@ describe("the screens of a service, for an owner", () => {
     ["a name of the service of two lines", { intent: "rename", label: "a\nb" }, 400],
     ["a name of the service that is too long", { intent: "rename", label: "a".repeat(101) }, 400],
     ["no name of the service", { intent: "rename" }, 400],
-    ["an intent that it does not know", { intent: "end" }, 400],
+    ["an intent that it does not know", { intent: "delete-service" }, 400],
     ["no intent", {}, 400],
     ["an owner that is not there", { intent: "remove-owner", ownerId: "0199b0a0-0000-7000-8000-00000000dead" }, 410],
   ] as const)("refuses %s", async (_what, fields, status) => {
@@ -531,13 +536,257 @@ describe("the setup screen of a service with a plan", () => {
     for (const one of hosts) expect(JSON.parse(one.config)).toMatchObject({ server: { token: await tokenOf(db, serviceId) } })
   })
 
-  it("gives an administrator who is not an owner neither the plan nor the token", async () => {
-    const answer = await ask(`/services/${serviceId}/setup`, await signedIn(ADMIN))
+  it("gives an administrator who is not an owner the lines that differ, and neither what goes on a host nor the token nor a value of a variable", async () => {
+    expect(await savePlan(db, { accountName: "alice" }, serviceId, 1, { ...draft(), commands: draft().commands.map((command) => ({ ...command, env: "SECRET_NAME=secret-value-1" })) })).toStrictEqual({ saved: true })
 
-    expect(answer.body).toMatchObject({ setup: null })
-    const text = JSON.stringify(answer.body)
+    const admin = await ask(`/services/${serviceId}/setup`, await signedIn(ADMIN))
+
+    expect(admin.body).toMatchObject({ setup: null, copies: [{ host: OTHER_HOST }, { host: HOST, state: "different" }] })
+    const text = JSON.stringify(admin.body)
+    // The lines of the command are there, so the absence of the value says something.
+    expect(text).toContain("SECRET_NAME")
+    expect(text).not.toContain("secret-value-1")
     expect(text).not.toContain(await tokenOf(db, serviceId))
-    expect(text).not.toContain("pg_dump")
+
+    const owner = await ask(`/services/${serviceId}/setup`, await signedIn(ALICE))
+    const copies = JSON.stringify((owner.body as { copies: unknown }).copies)
+    expect(copies).toContain("SECRET_NAME")
+    expect(copies).not.toContain("secret-value-1")
+    expect(copies).not.toContain(await tokenOf(db, serviceId))
+  })
+
+  interface Copy {
+    host: string
+    state: string
+    afterSave: boolean
+    startedAt: string | null
+    text: string | null
+    lines: unknown[] | null
+  }
+
+  it("tells an owner what each host sent, when the plan was saved, and which files differ", async () => {
+    const answer = await ask(`/services/${serviceId}/setup`, await signedIn(ALICE))
+
+    const body = answer.body as { saved: { byName: string }, copies: Copy[], setup: { hosts: { host: string, differs: boolean }[] } }
+    expect(body.saved.byName).toBe("alice")
+    expect(body.copies.map((one) => [one.host, one.state, one.startedAt, one.afterSave])).toStrictEqual([
+      [OTHER_HOST, "absent", null, false],
+      // The run arrived before the plan of the case was saved.
+      [HOST, "different", "2026-12-01T00:01:00.000Z", false],
+    ])
+    expect(body.copies[0]).toMatchObject({ text: null, lines: null })
+    expect(body.copies[1]?.lines?.length).toBeGreaterThan(0)
+    expect(body.setup.hosts.map((one) => [one.host, one.differs])).toStrictEqual([[OTHER_HOST, false], [HOST, true]])
+  })
+
+  it("says that a copy which arrived after the plan was saved last is of after the save", async () => {
+    await db.update(hostConfig).set({ receivedAt: new Date(Date.now() + 60_000) })
+
+    const answer = await ask(`/services/${serviceId}/setup`, await signedIn(ALICE))
+
+    expect((answer.body as { copies: Copy[] }).copies.map((one) => one.afterSave)).toStrictEqual([false, true])
+  })
+
+  it("counts in the frame the hosts that run another file than the plan makes, and not a host that the plan does not have", async () => {
+    const cookie = await signedIn(ALICE)
+    const differing = async () => ((await ask(`/services/${serviceId}`, cookie, undefined, "frame")).body as { differing: number }).differing
+
+    // host-a runs another file, and the other host of the plan sent none.
+    expect(await differing()).toBe(1)
+
+    await storeTestRun(serviceId, { minute: 9, status: "running", host: "host-z" })
+    expect(await differing()).toBe(1)
+  })
+})
+
+describe("the frame of a service with no plan", () => {
+  it("counts no host as differing", async () => {
+    expect((await ask(`/services/${serviceId}`, await signedIn(ALICE), undefined, "frame")).body).toMatchObject({ differing: 0 })
+  })
+})
+
+describe("the links of a service from the settings", () => {
+  const send = async (rows: [string, string][], person = ALICE): Promise<Answer> =>
+    ask(`/services/${serviceId}/settings`, await signedIn(person), [
+      ["intent", "save-links"],
+      ...rows.flatMap(([name, url]): [string, string][] => [["linkName", name], ["linkUrl", url]]),
+    ])
+
+  const many = (count: number): [string, string][] => Array.from({ length: count }, (_, index) => [`link ${index}`, `https://example.jp/${index}`])
+
+  it("are saved in the order of the rows, with the empty rows left out", async () => {
+    const answer = await send([[" second ", " https://b.example.jp "], ["", "  "], ["first", "http://a.example.jp"]])
+
+    expect(answer).toMatchObject({ status: 200, body: { ok: true } })
+    const links = [{ name: "second", url: "https://b.example.jp" }, { name: "first", url: "http://a.example.jp" }]
+    expect(await linksOf(db, serviceId)).toStrictEqual(links)
+    const cookie = await signedIn(ALICE)
+    expect((await ask(`/services/${serviceId}/settings`, cookie)).body).toMatchObject({ links })
+    expect((await ask(`/services/${serviceId}`, cookie)).body).toMatchObject({ links })
+  })
+
+  it("are all removed by a form with no row", async () => {
+    await send(many(2))
+
+    expect((await send([])).status).toBe(200)
+    expect(await linksOf(db, serviceId)).toStrictEqual([])
+  })
+
+  it("can be twenty, with empty rows beside them, and not twenty-one", async () => {
+    expect((await send([...many(20), ["", ""]])).status).toBe(200)
+
+    const answer = await send(many(21))
+
+    expect(answer).toMatchObject({ status: 400, body: { ok: false, reason: "too-many-links" } })
+    expect(await linksOf(db, serviceId)).toHaveLength(20)
+  })
+
+  it.each<[string, [string, string], "name" | "url"]>([
+    ["a script", ["docs", "javascript:alert(1)"], "url"],
+    ["a script in upper case", ["docs", "JavaScript:alert(1)"], "url"],
+    ["no address", ["docs", ""], "url"],
+    ["no name", ["", "https://example.jp"], "name"],
+    ["a name of two lines", ["a\nb", "https://example.jp"], "name"],
+  ])("are refused for %s, naming the row and the box, and nothing changes", async (_what, row, field) => {
+    await send(many(1))
+
+    const answer = await send([["fine", "https://example.jp"], row])
+
+    expect(answer).toMatchObject({ status: 400, body: { ok: false, reason: "links", problems: [{ index: 1, field }] } })
+    expect(await linksOf(db, serviceId)).toHaveLength(1)
+  })
+
+  it.each<[string, [string, string][]]>([
+    ["more names than addresses", [["linkName", "a"], ["linkName", "b"], ["linkUrl", "https://example.jp"]]],
+    ["more addresses than names", [["linkName", "a"], ["linkUrl", "https://example.jp"], ["linkUrl", "https://example.jp/2"]]],
+  ])("are refused for %s", async (_what, fields) => {
+    const answer = await ask(`/services/${serviceId}/settings`, await signedIn(ALICE), [["intent", "save-links"], ...fields])
+
+    expect(answer).toMatchObject({ status: 400, body: { ok: false } })
+    expect(await linksOf(db, serviceId)).toStrictEqual([])
+  })
+})
+
+describe("ending a service from the settings", () => {
+  const post = async (intent: string, person = ALICE): Promise<Answer> => ask(`/services/${serviceId}/settings`, await signedIn(person), { intent })
+  const frameStatus = async () => ((await ask(`/services/${serviceId}`, await signedIn(ALICE), undefined, "frame")).body as { status: string }).status
+
+  it("shows the status of an ended service until the end is taken back", async () => {
+    expect((await post("end")).status).toBe(200)
+    expect(await frameStatus()).toBe("ended")
+    expect((await ask(`/services/${serviceId}/settings`, await signedIn(ALICE))).body).toMatchObject({ late: null, service: { id: serviceId } })
+
+    expect((await post("reopen")).status).toBe(200)
+    expect(await frameStatus()).toBe("success")
+  })
+
+  it("answers 409 to ending twice and to taking back an end that there is not", async () => {
+    expect(await post("reopen")).toMatchObject({ status: 409, body: { ok: false } })
+    await post("end")
+
+    expect(await post("end")).toMatchObject({ status: 409, body: { ok: false } })
+  })
+
+  it.each<Record<string, string>>([
+    { intent: "save-links", linkName: "a", linkUrl: "https://example.jp" },
+    { intent: "end" },
+    { intent: "reopen" },
+  ])("answers 403 to an administrator who is not an owner and 404 to a stranger, for %j", async (fields) => {
+    // Ended beforehand for the taking back, so that only the guard can stop it.
+    if (fields.intent === "reopen") await post("end")
+    const before = await findService(db, { ...ADMIN, isAdmin: true }, serviceId)
+
+    expect((await ask(`/services/${serviceId}/settings`, await signedIn(ADMIN), fields)).status).toBe(403)
+    expect((await ask(`/services/${serviceId}/settings`, await signedIn(BOB), fields)).status).toBe(404)
+
+    expect(await findService(db, { ...ADMIN, isAdmin: true }, serviceId)).toStrictEqual(before)
+    expect(await linksOf(db, serviceId)).toStrictEqual([])
+  })
+})
+
+interface OverviewBody {
+  sizes: {
+    period: number
+    totalBytes: number | null
+    growthBytes: number | null
+    figure: { days: string[], lines: { key: string, values: (number | null)[] }[] } | null
+  }
+  links: unknown[]
+  late: { host: string, startedAt: string } | null
+}
+
+/** Moves the start of a run to so many days before now: the figure and the growth look back from today. */
+async function startedDaysAgo(id: string, days: number): Promise<void> {
+  await db.update(runRow).set({ startedAt: new Date(Date.now() - days * 86_400_000) }).where(eq(runRow.id, id))
+}
+
+describe("the sizes, the links and the late runs on the overview", () => {
+  const overviewOf = async (query = "", person = ALICE): Promise<OverviewBody> =>
+    (await ask(`/services/${serviceId}${query}`, await signedIn(person), undefined, "overview")).body as OverviewBody
+
+  it.each([["", 90], ["?days=30", 30], ["?days=90", 90], ["?days=365", 365], ["?days=7", 90], ["?days=030", 90], ["?days=x", 90]])("shows for %j a period of %i days", async (query, days) => {
+    const { sizes } = await overviewOf(query)
+
+    expect(sizes.period).toBe(days)
+    expect(sizes.figure?.days).toHaveLength(days)
+    expect(sizes.figure?.lines[0]?.values).toHaveLength(days)
+  })
+
+  it("has no figure and no growth when no run said a size", async () => {
+    await db.update(runRow).set({ historyBytes: null })
+
+    expect((await overviewOf()).sizes).toMatchObject({ figure: null, growthBytes: null })
+  })
+
+  it("shows the size from before the period on every day of it", async () => {
+    await startedDaysAgo(runIdOf(1), 100)
+
+    const { sizes } = await overviewOf("?days=30")
+
+    expect(sizes.figure?.lines[0]?.values).toStrictEqual(Array.from({ length: 30 }, () => 1200))
+  })
+
+  it("shows the growth over the last 31 days, also to an administrator", async () => {
+    await storeTestRun(serviceId, { minute: 2, status: "success", currentBytes: 4100, historyBytes: 200 })
+    await startedDaysAgo(runIdOf(1), 40)
+    await startedDaysAgo(runIdOf(2), 1)
+
+    const { sizes } = await overviewOf("", ADMIN)
+
+    expect(sizes.totalBytes).toBe(4300)
+    expect(sizes.growthBytes).toBeCloseTo(3100 / 31, 6)
+  })
+
+  it("says the newest run that arrived after the end, and none before it ended", async () => {
+    expect(await overviewOf()).toMatchObject({ late: null, links: [] })
+
+    await db.update(service).set({ endedAt: new Date("2026-12-10T00:00:00Z") })
+    await db.update(runRow).set({ receivedAt: new Date("2026-12-11T00:00:00Z") })
+
+    expect((await overviewOf()).late).toStrictEqual({ host: "host-a", startedAt: "2026-12-01T00:01:00.000Z" })
+    expect((await ask(`/services/${serviceId}/settings`, await signedIn(ALICE))).body).toMatchObject({ late: { host: "host-a" } })
+  })
+})
+
+describe("the growth on the front page", () => {
+  const growths = async (): Promise<Record<string, number | null>> => {
+    const { services } = (await ask("/", await signedIn(ALICE))).body as { services: { label: string, growthBytes: number | null }[] }
+    return Object.fromEntries(services.map((one) => [one.label, one.growthBytes]))
+  }
+
+  it("is nothing for a pair with less than seven days of results, and for a service with no run", async () => {
+    await createService(db, ALICE, { label: "no run", backup: true })
+    await startedDaysAgo(runIdOf(1), 6)
+
+    expect(await growths()).toStrictEqual({ "of alice": null, "no run": null })
+  })
+
+  it("is less than nothing for a service that shrank", async () => {
+    await storeTestRun(serviceId, { minute: 2, status: "success", currentBytes: 700, historyBytes: 190 })
+    await startedDaysAgo(runIdOf(1), 45)
+    await startedDaysAgo(runIdOf(2), 1)
+
+    expect((await growths())["of alice"]).toBeCloseTo(-310 / 31, 6)
   })
 })
 

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 
+import { eq } from "drizzle-orm"
 import { type ActionFunction, createStaticHandler, type LoaderFunction } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -8,7 +9,7 @@ import { createSession, sessionCookie } from "~/auth/session.server"
 import { getDb } from "~/db/client.server"
 import { emptyDatabase } from "~/db/_empty.server"
 import { storeTestRun } from "~/db/_runs.server"
-import { awsPriceList, event, exchangeRate } from "~/db/schema"
+import { awsPriceList, event, exchangeRate, run, service } from "~/db/schema"
 import { createDestination, findDestination, listDestinations, setDestinationClosed } from "~/destinations/destinations.server"
 import { type DestinationInput, TIB } from "~/destinations/names"
 import { COMMAND_LINE_ACTOR } from "~/events.server"
@@ -278,7 +279,7 @@ describe("the screen of a destination", () => {
 
     expect(body.isAdmin).toBe(false)
     expect(body.destination).toMatchObject({ name: "object-storage", label: "Object storage", usageBytes: 35_200, capacityBytes: 100 * TIB, servicePlace: "s3://zuke/<サービスの id>/", closed: false, priceSource: "manual" })
-    expect(body.services).toStrictEqual([{ id: aliceService, label: "of alice", bytes: 1200, endedAt: null }])
+    expect(body.services).toStrictEqual([{ id: aliceService, label: "of alice", bytes: 1200, endedAt: null, late: false }])
     expect(body.othersBytes).toBe(34_000)
     expect(body.deletable).toBe(false)
     expect(JSON.stringify(body)).not.toContain("of bob")
@@ -296,8 +297,8 @@ describe("the screen of a destination", () => {
     const { body } = await ask<DetailBody>("/destinations/object-storage", await signedIn(ADMIN))
 
     expect(body.services).toStrictEqual([
-      { id: bobService, label: "of bob", bytes: 34_000, endedAt: null },
-      { id: aliceService, label: "of alice", bytes: 1200, endedAt: null },
+      { id: bobService, label: "of bob", bytes: 34_000, endedAt: null, late: false },
+      { id: aliceService, label: "of alice", bytes: 1200, endedAt: null, late: false },
     ])
     expect(body.othersBytes).toBeNull()
   })
@@ -325,9 +326,46 @@ describe("the screen of a destination", () => {
 
     const { body } = await ask<DetailBody>("/destinations/other-host", admin)
 
-    expect(body.services).toStrictEqual([{ id: aliceService, label: "of alice", bytes: null, endedAt: null }])
+    expect(body.services).toStrictEqual([{ id: aliceService, label: "of alice", bytes: null, endedAt: null, late: false }])
     expect(body.destination.usageBytes).toBe(0)
     expect(body.deletable).toBe(false)
+  })
+})
+
+describe("a service that ended on the screen of a destination", () => {
+  const END = new Date("2026-12-10T00:00:00Z")
+
+  async function lateOf(path = "/destinations/object-storage", person = ADMIN): Promise<Record<string, boolean>> {
+    const { body } = await ask<DetailBody>(path, await signedIn(person))
+    return Object.fromEntries(body.services.map((one) => [one.label, one.late]))
+  }
+
+  async function arrivedAt(serviceId: string, when: string): Promise<void> {
+    await db.update(run).set({ receivedAt: new Date(when) }).where(eq(run.serviceId, serviceId))
+  }
+
+  beforeEach(async () => {
+    await arrivedAt(aliceService, "2026-12-11T00:00:00Z")
+    await arrivedAt(bobService, "2026-12-09T00:00:00Z")
+  })
+
+  it("is not late while it has not ended", async () => {
+    expect(await lateOf()).toStrictEqual({ "of alice": false, "of bob": false })
+  })
+
+  it("is late only when a run that copies here arrived after the end", async () => {
+    await db.update(service).set({ endedAt: END })
+
+    expect(await lateOf()).toStrictEqual({ "of alice": true, "of bob": false })
+    expect(await lateOf("/destinations/object-storage", ALICE)).toStrictEqual({ "of alice": true })
+  })
+
+  it("is not late here when the later run copies to another destination", async () => {
+    await db.update(service).set({ endedAt: END })
+    await storeTestRun(bobService, { minute: 9, status: "success", policy: "weekly", policies: [{ name: "weekly", destination: { name: "other-host" } }] })
+
+    expect((await lateOf())["of bob"]).toBe(false)
+    expect(await lateOf("/destinations/other-host")).toStrictEqual({ "of bob": true })
   })
 })
 

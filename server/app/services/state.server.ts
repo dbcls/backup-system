@@ -16,6 +16,9 @@ import { alias } from "drizzle-orm/pg-core"
 import type { Executor } from "~/db/client.server"
 import { hostConfig, run } from "~/db/schema"
 
+import { COPY_SHOWN_CHARS } from "./config-copy"
+import { sentCopy } from "./config-diff"
+
 import { type CurrentPolicy, type PairRuns, type RunFacts, type ServiceSummary, type SizedRun, summarize } from "./status"
 
 export const HOSTS_READ = 50
@@ -238,18 +241,41 @@ export async function findRun(db: Executor, serviceId: string, id: string): Prom
 
 export interface ConfigCopy {
   host: string
+  /** Without a token and without the values of the environment variables, whatever sent it. Null for a copy that is too large to read. */
   config: unknown
+  /** The copy has more than `COPY_SHOWN_CHARS` characters, and was not read: a host can send a configuration file of any size. */
+  large: boolean
   /** When the run that sent the copy started, by the clock of the host. */
   startedAt: Date
+  /** When the copy arrived, by the clock of the Zuke server. */
+  receivedAt: Date
 }
 
-/** The copies of the configuration files of the hosts of a service, by host. Up to `HOSTS_READ` of the newest. */
-export async function configCopiesOf(db: Executor, serviceId: string): Promise<ConfigCopy[]> {
-  const newest = await db
-    .select({ host: hostConfig.host, config: hostConfig.config, startedAt: hostConfig.startedAt })
-    .from(hostConfig)
-    .where(eq(hostConfig.serviceId, serviceId))
-    .orderBy(desc(hostConfig.startedAt), asc(hostConfig.host))
-    .limit(HOSTS_READ)
-  return newest.sort((a, b) => a.host < b.host ? -1 : a.host > b.host ? 1 : 0)
+/** What is read of a copy: all of a small one, and of a large one only that it is large. */
+const COPY = {
+  host: hostConfig.host,
+  config: sql<unknown>`case when length(${hostConfig.config}::text) <= ${COPY_SHOWN_CHARS} then ${hostConfig.config} end`,
+  large: sql<boolean>`length(${hostConfig.config}::text) > ${COPY_SHOWN_CHARS}`,
+  startedAt: hostConfig.startedAt,
+  receivedAt: hostConfig.receivedAt,
+}
+
+/**
+ * The copies of the configuration files of the hosts of a service, by host:
+ * up to `HOSTS_READ` of the newest, and the ones of `hosts` whatever their
+ * age. A host of the plan that runs once a month must not be said to have
+ * sent nothing because fifty other hosts sent something since.
+ *
+ * `zuke` sends a copy without its token and without the values of its
+ * environment variables. Whatever else sent one, neither is handed on.
+ */
+export async function configCopiesOf(db: Executor, serviceId: string, more: { hosts?: string[] } = {}): Promise<ConfigCopy[]> {
+  const ofService = eq(hostConfig.serviceId, serviceId)
+  const hosts = more.hosts ?? []
+  const [newest, named] = await Promise.all([
+    db.select(COPY).from(hostConfig).where(ofService).orderBy(desc(hostConfig.startedAt), asc(hostConfig.host)).limit(HOSTS_READ),
+    hosts.length === 0 ? [] : db.select(COPY).from(hostConfig).where(and(ofService, inArray(hostConfig.host, hosts))),
+  ])
+  const byHost = new Map([...newest, ...named].map((one) => [one.host, { ...one, config: one.large ? null : sentCopy(one.config) }]))
+  return [...byHost.values()].sort((a, b) => a.host < b.host ? -1 : a.host > b.host ? 1 : 0)
 }

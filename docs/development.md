@@ -62,11 +62,14 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 - ブラウザのテストは、Keycloak でログインせず、session の行を自分で作る。container の中のブラウザは `keycloak.localhost` を container 自身に解決し、Keycloak に届かないためである。ログインは `*.live.test.ts` が確かめる。
 - schema (`server/app/db/schema/`) を変えたら、`docker compose exec server npm run db:generate` で migration を `server/drizzle/` に作り、`npm run db:migrate:dev` で 2 つの database に適用する。migration は、適用の後に、Zuke server が接続する role の権限も設定し直す。追記だけにする表を足すときは、`server/app/db/grants.server.ts` に `REVOKE` を足す。
 - Zuke server が出力する実行の設定 (`server/app/plan/config.ts`) を変えたら、`npx vitest run -u app/plan/config.test.ts` で `server/app/plan/testdata/host-config.json` を書き直し、同じ内容を `cli/internal/config/testdata/zuke-server.json` に写す。`zuke` のテストが、Zuke server の出力を `zuke` が読めることを、このファイルで確かめるためである。2 つの container は、互いの directory を mount していない。
+- 続けて、`docker compose exec -e ZUKE_UPDATE_TESTDATA=1 cli go test ./internal/config -run ServerCopyIsTheStoredCopy` で、`zuke` が送る実行の設定の写し (`cli/internal/config/testdata/zuke-server-copy.json`) を書き直し、同じ内容を `server/app/plan/testdata/host-config-copy.json` に写す。Zuke server のテストが、Zuke server の出力を置いたホストの写しを、調整した内容と同じと判定することを、このファイルで確かめるためである。`zuke` が送る写しの形 (`cli/internal/config/`) を変えたときも、同じ手順で書き直す。
 - `Dockerfile` か `compose.yml` を変えたら、`docker compose build` と `docker compose up -d` で image と container を作り直す。container の中で手で入れた package は、container を作り直すと消える。
 - Zuke server の依存を変えたら、`docker compose exec server npm install` で `package-lock.json` を更新し、`docker compose restart server` で dev サーバーに読み込ませる。
 - `samples:add` は、サービスの状態ごとの見本のサービスと、実行の結果を入れ、渡した DDBJ account を担当者にする。その account でログインすると、一覧に表示される。見本のサービスは、名前が `zuke-samples` の担当者を持ち、`samples:remove` は、その担当者がいるサービスを消す。
 - `samples:add` は、見本のサービスが写している保存先と、通知先の見本も入れる。見本の保存先と通知先の名前は、`server/scripts/samples.ts` に並べてあり、`samples:remove` は、その名前の保存先と通知先を消す。
-- `samples:add` は、ポリシーの調整の画面の見本も入れる。directory の木がある scan の結果、同じホストで重なる scan の結果、調整した内容である。調整した内容の見本には、保存先の容量を超えるもの、ホストが 2 つのもの、コピーの前のコマンドとポリシーの詳しい設定があるものがある。
+- `samples:add` は、ポリシーの調整の画面の見本も入れる。directory の木がある scan の結果、同じホストで重なる scan の結果、調整した内容である。調整した内容の見本には、保存先の容量を超えるもの、ホストが 3 つのもの、コピーの前のコマンドとポリシーの詳しい設定があるものがある。
+- `samples:add` は、実行の設定の写しの見本も入れる。写しが調整した内容と同じホスト、値が 1 つ違うホスト、調整した内容に無いホスト、写しが届いていないホスト、調整した内容が無いサービスのホストである。関連リンクがあるサービス、終了にした後も結果が届いているサービス、合計の大きさが減ったサービスもある。
+- `samples:add` は、最後に、見本の実行と写しの、Zuke server が受け取った時刻を、ホストが送った時刻に書き換える。全ての見本を今受け取ったことになると、終了にした後に届いた結果と、調整した内容を保存した後に届いた写しを、見分けられないためである。
 - dev サーバーも、最初の request を受けた 1 分後から、AWS の price list と、ドル・円の値を取得する。外部に接続できない場所では、既定の値で表示する。repo の直下の `.env` に `ZUKE_PRICE_FETCH=off` を書くと、取得しない。保存先を登録するときの取得も行わない。
 
 ## 画面の作り方

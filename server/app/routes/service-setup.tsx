@@ -4,37 +4,41 @@ import { loadConfig } from "~/config.server"
 import { getDb } from "~/db/client.server"
 import { DestinationName } from "~/destinations/views"
 import { formatNumber, formatSize } from "~/format"
+import type { CopyState } from "~/plan/copies"
+import { compareCopies } from "~/plan/copies.server"
 import { ScanUpload } from "~/plan/screen/upload"
 import { type DestinationNeed, type HostSetup, hostSetups } from "~/plan/setup.server"
 import { seenService } from "~/services/access.server"
 import { configCopyText } from "~/services/config-copy"
 import { firstConfig, scansOf, tokenOf } from "~/services/services.server"
-import { configCopiesOf } from "~/services/state.server"
-import { Card, CodeBlock, DownloadButton, EmptyNotice, Instant, Lead, Mono, SectionHeading, Swatch, Table, Td, TextLink, Th, Tr } from "~/ui"
+import { Callout, Card, CodeBlock, DiffBlock, type DiffRow, DownloadButton, EmptyNotice, Instant, Lead, Mono, PartLink, SectionHeading, StatusTag, Swatch, Table, Td, TextLink, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/service-setup"
 
-/** A copy longer than this is not drawn: a host can send a configuration file of any size. */
-const COPY_SHOWN = 64 * 1024
+/** The id of the part with the copies, for the links to it. */
+const COPIES = "copies"
 
 /**
  * What an owner puts on a host, in the order of the steps, and what the hosts
- * sent back: the copies of their configuration files.
+ * sent back: the copies of their configuration files, each compared with the
+ * file that the plan makes for the host now.
  *
  * **The token goes to the owners only**: with it, anybody can send results
- * for the service. An administrator who is not an owner gets the copies,
- * which have no token.
+ * for the service. An administrator who is not an owner gets the copies and
+ * what the comparison says, which have no token.
  */
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { service } = await seenService(request, params.id)
   const db = getDb()
   const { publicUrl } = loadConfig(process.env)
-  const [token, scans, copies] = await Promise.all([
+  const [token, scans, compared] = await Promise.all([
     service.mine ? tokenOf(db, service.id) : null,
     service.mine ? scansOf(db, service.id) : [],
-    configCopiesOf(db, service.id),
+    compareCopies(db, service, publicUrl, { lines: true }),
   ])
   const hosts = token === null ? [] : await hostSetups(db, service, { url: publicUrl, token })
+  const stateOf = new Map(compared.hosts.map((one) => [one.host, one.state]))
+  const savedAt = compared.saved?.at ?? null
   return {
     serviceId: service.id,
     setup: token === null
@@ -43,11 +47,20 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           config: firstConfig(publicUrl, service, token),
           scanByArguments: `zuke scan --server ${publicUrl} --token ${token} <directory>`,
           scans: scans.map((one) => ({ id: one.id, host: one.host, root: one.root, scannedAt: one.scannedAt.toISOString(), files: one.files, size: one.size })),
-          hosts,
+          hosts: hosts.map((one) => ({ ...one, differs: stateOf.get(one.host) === "different" })),
         },
-    copies: copies.map((one) => {
-      const text = configCopyText(one.config)
-      return { host: one.host, startedAt: one.startedAt.toISOString(), text: text.length > COPY_SHOWN ? null : text }
+    saved: compared.saved === null ? null : { at: compared.saved.at.toISOString(), byName: compared.saved.byName },
+    copies: compared.hosts.map((one) => {
+      return {
+        host: one.host,
+        state: one.state,
+        startedAt: one.copy?.startedAt.toISOString() ?? null,
+        /** Whether a run of the host arrived after the plan was saved last: the host then runs another file than the plan makes, and not only an older one. */
+        afterSave: one.copy !== null && savedAt !== null && one.copy.receivedAt > savedAt,
+        /** Null for a host that sent none, and for a copy too large to read. */
+        text: one.copy === null || one.copy.large ? null : configCopyText(one.copy.config),
+        lines: one.lines,
+      }
     }),
   }
 }
@@ -122,9 +135,16 @@ function Need({ need }: { need: DestinationNeed }) {
   )
 }
 
-function HostFile({ under, one }: { under: string, one: HostSetup }) {
+function HostFile({ under, one }: { under: string, one: HostSetup & { differs: boolean } }) {
   return (
     <ForHost host={one.host}>
+      {one.differs && (
+        <Callout tone="warn">
+          {"ホストから届いた実行の設定の写しは、この内容と違います。違う行は、下の "}
+          <PartLink to={`#${COPIES}`}>ホストから届いた実行の設定の写し</PartLink>
+          {" にあります。"}
+        </Callout>
+      )}
       <CodeBlock label={`${one.host} の実行の設定`}>{one.config}</CodeBlock>
       <div><DownloadButton href={`${under}/zuke.json?host=${encodeURIComponent(one.host)}`} download="zuke.json">zuke.json をダウンロードする</DownloadButton></div>
       <Table caption={`${one.host} に、保存先ごとに用意するもの`}>
@@ -147,8 +167,85 @@ function HostFile({ under, one }: { under: string, one: HostSetup }) {
   )
 }
 
+const COPY_STATE: Record<Exclude<CopyState, "uncompared">, { label: string, tone: "success" | "warning" | "idle", mark: "check" | "alert" | "dash" }> = {
+  same: { label: "調整した内容と同じ", tone: "success", mark: "check" },
+  different: { label: "調整した内容と違う", tone: "warning", mark: "alert" },
+  unplanned: { label: "調整した内容に無いホスト", tone: "warning", mark: "alert" },
+  absent: { label: "写しが届いていない", tone: "idle", mark: "dash" },
+  large: { label: "写しが大きいので、比べていない", tone: "idle", mark: "dash" },
+}
+
+interface CopyView {
+  host: string
+  state: CopyState
+  startedAt: string | null
+  afterSave: boolean
+  text: string | null
+  lines: DiffRow[] | null
+}
+
+/** The copy of one host: what the comparison with the plan says, the lines that differ, and the copy itself. */
+function HostCopy({ one }: { one: CopyView }) {
+  const look = one.state === "uncompared" ? null : COPY_STATE[one.state]
+  return (
+    <div role="group" aria-label={`ホスト ${one.host} の写し`} className="flex min-w-0 flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-fs-body-sm">
+        <span className="font-bold text-ink"><Mono>{one.host}</Mono></span>
+        {look !== null && <StatusTag tone={look.tone} mark={look.mark}>{look.label}</StatusTag>}
+        {one.startedAt !== null && (
+          <span className="text-ink-soft">
+            <Instant iso={one.startedAt} />
+            {" に始めた実行が送った写し"}
+          </span>
+        )}
+      </div>
+
+      {one.state === "absent" && (
+        <p className="text-fs-body-sm leading-relaxed text-ink-mid">
+          調整した内容は、このホストの directory を写しますが、このホストからは、写しがまだ届いていません。写しは、
+          <Mono>zuke run</Mono>
+          {" が、開始と一緒に送ります。"}
+        </p>
+      )}
+      {one.state === "unplanned" && (
+        <p className="text-fs-body-sm leading-relaxed text-ink-mid">
+          調整した内容に、このホストの directory を写すポリシーがありません。ホストは、下の写しのポリシーを実行し続けます。ホストを使わなくなったときは、ホストの crontab から zuke の行を消します。
+        </p>
+      )}
+      {one.state === "different" && (
+        <>
+          <p className="text-fs-body-sm leading-relaxed text-ink-mid">
+            {one.afterSave
+              ? "調整した内容を最後に保存した後に始めた実行も、違う実行の設定で動いています。"
+              : "この写しは、調整した内容を最後に保存する前に届いたものです。"}
+            ホストの実行の設定を、Zuke server が今出力する実行の設定で置き換えると、次の行が変わります。置き換えた後の、次の実行の開始が届くと、同じになります。
+          </p>
+          {one.lines !== null && (
+            <>
+              <DiffBlock label={`${one.host} の写しと、調整した内容との違い`} lines={one.lines} />
+              <p className="text-fs-label leading-relaxed text-ink-soft">
+                - の行は、ホストの写しにだけある行です。+ の行は、Zuke server が今出力する実行の設定にだけある行です。token と、環境変数の値と、サービスの名前は比べません。
+              </p>
+            </>
+          )}
+        </>
+      )}
+
+      {one.startedAt !== null && (one.text === null
+        ? <EmptyNotice>写しが大きいので、表示しません。</EmptyNotice>
+        : (
+            // The lines that differ say what to look at; the whole copy is behind them.
+            <details open={one.state !== "different"}>
+              <summary className="w-fit cursor-pointer text-fs-label font-semibold text-brand hover:text-brand-deep">写しの全体</summary>
+              <div className="mt-2"><CodeBlock label={`${one.host} の実行の設定の写し`}>{one.text}</CodeBlock></div>
+            </details>
+          ))}
+    </div>
+  )
+}
+
 export default function ServiceSetup({ loaderData }: Route.ComponentProps) {
-  const { serviceId, setup, copies } = loaderData
+  const { serviceId, setup, saved, copies } = loaderData
   const under = `/services/${serviceId}`
 
   return (
@@ -261,35 +358,36 @@ export default function ServiceSetup({ loaderData }: Route.ComponentProps) {
         </Card>
       )}
 
-      <Card>
-        <SectionHeading>ホストから届いた実行の設定の写し</SectionHeading>
-        <div className="mt-2">
-          <Lead>
-            <Mono>zuke run</Mono>
-            {" が、開始と結果と一緒に送る、ホストの実行の設定のファイルの中身です。token は入っていません。"}
-          </Lead>
-        </div>
-        {copies.length === 0
-          ? <EmptyNotice>実行の設定の写しは、まだ届いていません。</EmptyNotice>
-          : (
-              <div className="mt-4 flex flex-col gap-5">
-                {copies.map((one) => (
-                  <div key={one.host} className="flex flex-col gap-2">
-                    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-fs-body-sm">
-                      <span className="font-bold text-ink"><Mono>{one.host}</Mono></span>
-                      <span className="text-ink-soft">
-                        <Instant iso={one.startedAt} />
-                        {" に始めた実行が送った写し"}
-                      </span>
-                    </div>
-                    {one.text === null
-                      ? <EmptyNotice>写しが大きいので、表示しません。</EmptyNotice>
-                      : <CodeBlock label={`${one.host} の実行の設定の写し`}>{one.text}</CodeBlock>}
-                  </div>
-                ))}
-              </div>
-            )}
-      </Card>
+      <div id={COPIES} className="scroll-mt-4">
+        <Card>
+          <SectionHeading>ホストから届いた実行の設定の写し</SectionHeading>
+          <div className="mt-2">
+            <Lead>
+              <Mono>zuke run</Mono>
+              {" が、開始と結果と一緒に送る、ホストの実行の設定のファイルの中身です。token は入っていません。写しは、ホストの次の実行の開始が届くまで、変わりません。"}
+            </Lead>
+          </div>
+          {saved !== null && (
+            <p className="mt-3 text-fs-body-sm text-ink-mid">
+              {"調整した内容を最後に保存した時刻: "}
+              <Instant iso={saved.at} />
+              {" ("}
+              <Mono>{saved.byName}</Mono>
+              )
+            </p>
+          )}
+          {saved === null && copies.length > 0 && (
+            <p className="mt-3 text-fs-body-sm text-ink-mid">調整した内容がまだ無いので、写しを比べていません。</p>
+          )}
+          {copies.length === 0
+            ? <EmptyNotice>実行の設定の写しは、まだ届いていません。</EmptyNotice>
+            : (
+                <div className="mt-4 flex flex-col gap-6">
+                  {copies.map((one) => <HostCopy key={one.host} one={one} />)}
+                </div>
+              )}
+        </Card>
+      </div>
     </>
   )
 }

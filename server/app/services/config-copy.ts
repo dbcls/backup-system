@@ -5,7 +5,8 @@
  * Postgres keeps a JSON object with its keys sorted, so the copy comes back
  * with `policies` before `service`. An owner reads the copy beside the file
  * on the host, and writes a new file from it after losing a host, so the
- * fields are put back in the order that `docs/config.md` lists them.
+ * fields are put back in the order that `docs/config.md` lists them. The
+ * environment variables of a command are put in the order of their names.
  */
 
 type Order = readonly string[]
@@ -38,7 +39,19 @@ function each(value: unknown, one: (value: unknown) => unknown): unknown {
   return Array.isArray(value) ? value.map(one) : value
 }
 
-const commands = (value: unknown) => each(value, (one) => ordered(one, COMMAND))
+/**
+ * The variables of a command by their names. They are the one object of a
+ * configuration file whose fields an owner names, so no list says their
+ * order: Postgres gives them back by the length of their names, and the file
+ * that the Zuke server puts out has them as they were typed. A copy and a
+ * file are compared as text, and the same variables must read the same.
+ */
+function byName(value: unknown): unknown {
+  if (!isRecord(value)) return value
+  return Object.fromEntries(Object.keys(value).sort((a, b) => a < b ? -1 : a > b ? 1 : 0).map((name) => [name, value[name]]))
+}
+
+const commands = (value: unknown) => each(value, (one) => ordered(one, COMMAND, { env: byName }))
 
 /** The copy in the order of a configuration file. A copy of another shape is returned with its values as they are. */
 export function inFileOrder(config: unknown): unknown {
@@ -53,6 +66,13 @@ export function inFileOrder(config: unknown): unknown {
     })),
   })
 }
+
+/**
+ * A copy that has more characters than this, as Postgres writes it, is
+ * neither read nor drawn nor compared: a host can send a configuration file
+ * of any size, and every screen of a service reads the copies of its hosts.
+ */
+export const COPY_SHOWN_CHARS = 64 * 1024
 
 /** The copy as the text of a configuration file. */
 export function configCopyText(config: unknown): string {

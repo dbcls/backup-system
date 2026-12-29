@@ -16,6 +16,7 @@ import {
   CodeBlock,
   ConfirmButton,
   Dash,
+  DiffBlock,
   DownloadButton,
   EmptyNotice,
   ExternalLink,
@@ -23,6 +24,7 @@ import {
   Facts,
   Instant,
   Lead,
+  LineChart,
   Meter,
   Mono,
   Page,
@@ -31,6 +33,7 @@ import {
   PartsMeter,
   SectionHeading,
   SelectField,
+  sizeScale,
   Soft,
   Swatch,
   Table,
@@ -117,6 +120,20 @@ const SAMPLE_CONFIG = `{
 }
 `
 
+const SAMPLE_DAYS = Array.from({ length: 30 }, (_, index) => `2026/12/${String(index + 1).padStart(2, "0")}`)
+const SAMPLE_TIB = 1024 ** 4
+const SAMPLE_POLICIES = [
+  { key: "daily", name: "daily", of: 1, values: SAMPLE_DAYS.map((_, day) => (2.2 + day * 0.012) * SAMPLE_TIB) },
+  // A policy that an owner added on the eleventh day.
+  { key: "weekly", name: "weekly", of: 2, values: SAMPLE_DAYS.map((_, day) => day < 10 ? null : (1.4 + Math.floor((day - 10) / 7) * 0.05) * SAMPLE_TIB) },
+  { key: "unplanned", name: "調整した内容に無いポリシー", of: "left" as const, values: SAMPLE_DAYS.map(() => 0.6 * SAMPLE_TIB) },
+]
+const SAMPLE_LINES = [
+  { key: "total", name: "合計", of: "total" as const, values: SAMPLE_DAYS.map((_, day) => SAMPLE_POLICIES.reduce((sum, line) => sum + (line.values[day] ?? 0), 0)) },
+  ...SAMPLE_POLICIES,
+]
+const SAMPLE_SCALE = sizeScale(Math.max(...SAMPLE_LINES.flatMap((line) => line.values.flatMap((value) => value ?? []))))
+
 /** A part of the catalog: a heading over samples. */
 function Part({ title, lead, children }: { title: string, lead?: string, children: ReactNode }) {
   return (
@@ -152,7 +169,7 @@ export default function Design() {
           </div>
         </div>
         <div className="mt-4 border-t border-border-soft px-3">
-          <Tabs label="見本の画面" items={[{ label: "見た目の見本", to: "/_design", end: true }, { label: "別の画面", to: "/_design/other" }]} />
+          <Tabs label="見本の画面" items={[{ label: "見た目の見本", to: "/_design", end: true }, { label: "別の画面", to: "/_design/other" }, { label: "印のある画面", to: "/_design/marked", mark: "確かめることがあります" }]} />
         </div>
       </Card>
 
@@ -228,7 +245,7 @@ export default function Design() {
         </Sample>
       </Part>
 
-      <Part title="知らせ" lead="操作の結果は、画面の上に 1 つ表示します。入力の誤りは、入力欄の下に表示します。">
+      <Part title="操作の結果と注意書き" lead="操作の結果は、画面の上に 1 つ表示します。入力の誤りは、入力欄の下に表示します。">
         <Callout tone="ok" role="status">token を発行し直しました。ホストの実行の設定を置き換えてください。</Callout>
         <Callout tone="critical" role="alert">ログインしたことのある担当者が他にいないので、外せません。</Callout>
         <Callout tone="warn">読めなかった directory とファイルが 12 個あり、大きさは実際より小さいことがあります。</Callout>
@@ -313,6 +330,37 @@ export default function Design() {
               写さない
             </span>
           </div>
+        </div>
+      </Part>
+
+      <Part title="移り変わりの図" lead="日ごとの値は、0 から始まる 1 本の軸に、線で描きます。合計は濃い線で、他の線の色は、ポリシーの色です。線の名前は下に並べ、pointer を合わせると、その日の全ての値を表示します。値は、表でも見られます。">
+        <div className="w-full">
+          <LineChart
+            label="見本の図 (直近 30 日)"
+            positions={SAMPLE_DAYS}
+            positionName="日"
+            lines={SAMPLE_LINES}
+            top={SAMPLE_SCALE.top}
+            ticks={SAMPLE_SCALE.ticks}
+            format={formatSize}
+          />
+        </div>
+      </Part>
+
+      <Part title="行ごとの違い" lead="2 つの文字の違いは、diff -u の形で表示します。- の行は前のものにだけある行、+ の行は後のものにだけある行です。違う行から離れた行は省きます。">
+        <div className="w-full">
+          <DiffBlock
+            label="見本の違い"
+            lines={[
+              { kind: "skipped", text: "9" },
+              { kind: "same", text: "      \"name\": \"daily\"," },
+              { kind: "same", text: "      \"every\": \"1d\"," },
+              { kind: "removed", text: "      \"keep_snapshots\": 14," },
+              { kind: "added", text: "      \"keep_snapshots\": 30," },
+              { kind: "same", text: "      \"sources\": [" },
+              { kind: "skipped", text: "13" },
+            ]}
+          />
         </div>
       </Part>
 

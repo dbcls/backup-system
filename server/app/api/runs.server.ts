@@ -12,6 +12,7 @@ import { and, eq, sql } from "drizzle-orm"
 
 import type { Db } from "~/db/client.server"
 import { hostConfig, run } from "~/db/schema"
+import { sentCopy } from "~/services/config-diff"
 
 import { destinationOf, isResult, type RunReport } from "./run-report"
 
@@ -85,12 +86,16 @@ export async function storeRun(db: Db, serviceId: string, id: string, report: Ru
 
     // The copy of the newest run of the host stays. A request of an older run
     // that arrives late, and the same request sent again, change nothing.
+    // `zuke` sends the copy without its token and without the values of its
+    // environment variables. A copy that something else sent with them is
+    // stored without them: the screens show the copies to administrators.
+    const copy = sentCopy(report.config)
     await tx
       .insert(hostConfig)
-      .values({ serviceId, host: report.host, config: report.config, startedAt: report.started_at })
+      .values({ serviceId, host: report.host, config: copy, startedAt: report.started_at })
       .onConflictDoUpdate({
         target: [hostConfig.serviceId, hostConfig.host],
-        set: { config: report.config, startedAt: report.started_at, receivedAt: sql`now()` },
+        set: { config: copy, startedAt: report.started_at, receivedAt: sql`now()` },
         setWhere: sql`${hostConfig.startedAt} < excluded.started_at`,
       })
     return outcome

@@ -10,9 +10,11 @@
 import type { Executor } from "~/db/client.server"
 import { estimatePlan } from "~/estimate/plan-estimate"
 import { totalBytes } from "~/estimate/usage"
+import type { PlannedPair } from "~/services/size-lines"
 
+import { plannedHosts, policiesOfHost } from "./config"
 import { directoryKey } from "./model"
-import { numbersOfChoices, readPlan, scannedRow, scansForPlan } from "./plan.server"
+import { numbersOfChoices, readPlan, scannedRow, scansForPlan, type StoredPlan } from "./plan.server"
 
 /** What one policy is estimated to hold and to change, on the host whose directories it copies. */
 export interface PairEstimate {
@@ -27,10 +29,29 @@ export interface PairEstimate {
   partial: boolean
 }
 
+/** What the overview shows of the plan of a service. */
+export interface PlanOverview {
+  /** The estimates of the policies that copy a directory. */
+  estimates: PairEstimate[]
+  /** The policies that copy a directory, each on its host, with the numbers of their colors. */
+  pairs: PlannedPair[]
+}
+
+/** The estimates and the colors of the policies of the saved plan. Nothing when no owner saved a plan. */
+export async function planOverview(db: Executor, serviceId: string): Promise<PlanOverview> {
+  const stored = await readPlan(db, serviceId)
+  if (stored === null) return { estimates: [], pairs: [] }
+  const pairs = plannedHosts(stored.choices).flatMap((host) =>
+    policiesOfHost(stored.policies, stored.choices, host).map((policy) => ({ host, policy: policy.name, slot: policy.slot })))
+  return { estimates: await estimatesOf(db, serviceId, stored), pairs }
+}
+
 /** The estimates of the policies of the saved plan that copy a directory. None when no owner saved a plan. */
 export async function pairEstimates(db: Executor, serviceId: string): Promise<PairEstimate[]> {
-  const stored = await readPlan(db, serviceId)
-  if (stored === null) return []
+  return (await planOverview(db, serviceId)).estimates
+}
+
+async function estimatesOf(db: Executor, serviceId: string, stored: StoredPlan): Promise<PairEstimate[]> {
   const scans = await scansForPlan(db, serviceId)
   const inUse = scans.filter((one) => one.asideFor === null)
   const choices = stored.choices.map((one) => ({ host: one.host, path: one.path, policy: one.policy }))

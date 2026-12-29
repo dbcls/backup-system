@@ -117,6 +117,8 @@ const ACTION_LABEL: Record<EventAction, string> = {
   "delete-destination": "保存先を削除",
   "register-notification-target": "通知先を登録",
   "delete-notification-target": "通知先を削除",
+  "end-service": "サービスを終了にする",
+  "reopen-service": "サービスの終了を取り消す",
 }
 
 export function meta() {

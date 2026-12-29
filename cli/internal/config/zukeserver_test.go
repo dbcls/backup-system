@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"bytes"
 	"os"
 	"reflect"
 	"testing"
@@ -148,5 +149,37 @@ func TestParse_FileOfZukeServer_ExcludesOnlyTheNamedDirectories(t *testing.T) {
 	deep := policyOf(t, cfg, "weekly").Sources[0]
 	if !deep.Matcher.Match("!deep", true) || deep.Matcher.Match("deep", true) {
 		t.Errorf("the source %q does not exclude only the directory !deep", deep.Path)
+	}
+}
+
+// zukeServerCopyFile is the copy that zuke sends of zukeServerFile. The Zuke
+// server compares the copy of a host with the file that it writes for the
+// host, and a test of the Zuke server reads the same file in
+// server/app/plan/testdata/host-config-copy.json: a host that has the file of
+// the Zuke server must be shown as a host that runs the plan.
+const zukeServerCopyFile = "testdata/zuke-server-copy.json"
+
+// TestParse_FileOfZukeServer_ServerCopyIsTheStoredCopy fails when zuke sends
+// another copy of the file of the Zuke server than the stored one. With
+// ZUKE_UPDATE_TESTDATA set, the test writes the stored copy instead.
+func TestParse_FileOfZukeServer_ServerCopyIsTheStoredCopy(t *testing.T) {
+	t.Parallel()
+	cfg := parseZukeServerFile(t)
+	got := append(bytes.Clone(cfg.ServerCopy), '\n')
+
+	if os.Getenv("ZUKE_UPDATE_TESTDATA") != "" {
+		if err := os.WriteFile(zukeServerCopyFile, got, 0o644); err != nil {
+			t.Fatalf("write the stored copy: %v", err)
+		}
+
+		return
+	}
+
+	want, err := os.ReadFile(zukeServerCopyFile)
+	if err != nil {
+		t.Fatalf("read the stored copy: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("ServerCopy is\n%s\nwant the stored copy\n%s", got, want)
 	}
 }

@@ -5,6 +5,7 @@ import { createdAt, instant, primaryId } from "./common"
 /** A link to the documents or the repository of a service. */
 export interface ServiceLink {
   name: string
+  /** An address that a browser opens over HTTP or HTTPS. */
   url: string
 }
 

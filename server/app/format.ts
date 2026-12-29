@@ -70,6 +70,15 @@ export function formatSize(bytes: number): string {
   return `${value.toFixed(digits)} ${SIZE_UNITS[unit] ?? ""}`
 }
 
+/**
+ * A size that can be less than nothing, as what a service grew by in a day:
+ * `2.31 GiB`, `0 B`, `−1.52 GiB`. The sign is a minus sign and not a hyphen.
+ */
+export function formatSignedSize(bytes: number): string {
+  const whole = Math.round(bytes)
+  return whole < 0 ? `−${formatSize(-whole)}` : formatSize(whole)
+}
+
 const DURATION = /^(?:\d+[smhd])+$/
 const DURATION_PART = /(\d+)([smhd])/g
 const UNIT_SECONDS = { s: 1, m: 60, h: 3600, d: 86_400 } as const

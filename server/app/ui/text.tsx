@@ -13,6 +13,11 @@ export function TextLink({ to, children }: { to: To, children: ReactNode }) {
   return <Link to={to} className={cn(LINK, "font-semibold")}>{children}</Link>
 }
 
+/** A link to another part of the screen that it is on: `to` is `#` and the id of the part. */
+export function PartLink({ to, children }: { to: `#${string}`, children: ReactNode }) {
+  return <a href={to} className={cn(LINK, "font-semibold")}>{children}</a>
+}
+
 /** A link to another site. It opens in a new tab, and says so. */
 export function ExternalLink({ href, children }: { href: string, children: ReactNode }) {
   return (

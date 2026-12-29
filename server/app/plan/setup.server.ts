@@ -45,11 +45,20 @@ interface Server {
   token: string
 }
 
-/** What the configuration files of a service are made from, with what the screens call the destinations. Null when no owner saved a plan. */
-async function configFacts(db: Executor, service: { id: string, label: string }, server: Server): Promise<{ facts: ConfigFacts, labels: Map<string, string> } | null> {
+export interface ReadFacts {
+  facts: ConfigFacts
+  /** What the screens call the destinations, by their names. */
+  labels: Map<string, string>
+  /** When the plan was saved last, and by whom. */
+  saved: { at: Date, byName: string }
+}
+
+/** What the configuration files of a service are made from. Null when no owner saved a plan. */
+export async function configFacts(db: Executor, service: { id: string, label: string }, server: Server): Promise<ReadFacts | null> {
   const [stored, destinations] = await Promise.all([readPlan(db, service.id), listDestinations(db)])
   if (stored === null) return null
   return {
+    saved: { at: stored.savedAt, byName: stored.savedByName },
     facts: {
       service,
       server,

@@ -12,10 +12,10 @@ type CellInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "className" | 
   /** The value is read letter by letter: a name, a time. */
   mono?: boolean
   /** The width of the box, by what is typed into it. */
-  width?: "number" | "time" | "name"
+  width?: "number" | "time" | "name" | "wide" | "full"
 }
 
-const WIDTH = { number: "w-14 text-right tabular-nums", time: "w-24", name: "w-24" }
+const WIDTH = { number: "w-14 text-right tabular-nums", time: "w-24", name: "w-24", wide: "w-52", full: "w-full min-w-40" }
 
 /** A box that a value is typed into, in a row of a table. */
 export function CellInput({ label, invalid = false, mono = false, width = "name", ...rest }: CellInputProps) {

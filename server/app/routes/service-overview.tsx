@@ -1,19 +1,26 @@
+import type { ReactNode } from "react"
 import { Link } from "react-router"
+
+import type { Executor } from "~/db/client.server"
 
 import { getDb } from "~/db/client.server"
 import { destinationLabels } from "~/destinations/destinations.server"
 import { DestinationName } from "~/destinations/views"
 import type { ActualChange } from "~/estimate/actual"
 import { actualChanges } from "~/estimate/actual.server"
-import { durationSeconds, formatDuration, formatNumber, formatSize, snapshotInstant } from "~/format"
-import { type PairEstimate, pairEstimates } from "~/plan/overview.server"
+import { durationSeconds, formatDay, formatDuration, formatNumber, formatSignedSize, formatSize, snapshotInstant } from "~/format"
+import { type PairEstimate, planOverview } from "~/plan/overview.server"
 import { seenService } from "~/services/access.server"
 import { runLineView } from "~/services/run-lines.server"
 import { RunLinesTable } from "~/services/run-views"
+import { lateRunOf, linksOf } from "~/services/services.server"
+import { sizeLines } from "~/services/size-lines"
+import { dailyGrowth, dailySizes, dayOf, dayText, GROWTH_DAYS, SIZE_PERIODS, type SizePeriod, sizePeriodOf, startOfDay } from "~/services/sizes"
+import { pairGrowths, sizePoints } from "~/services/sizes.server"
 import { runsOf, summariesOf } from "~/services/state.server"
 import type { PolicyRow } from "~/services/status"
 import { RunStatusTag } from "~/services/status-view"
-import { Callout, Card, Dash, EmptyNotice, Icon, Instant, Mono, SectionHeading, Soft, Table, Tag, Td, TextLink, Th, Tr } from "~/ui"
+import { Callout, Card, cn, Dash, EmptyNotice, ExternalLink, Icon, Instant, LineChart, Mono, SectionHeading, sizeScale, Soft, Table, Tag, Td, TextLink, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/service-overview"
 
@@ -43,27 +50,93 @@ function policyView(row: PolicyRow, labels: Map<string, string>, estimates: Pair
 }
 
 /**
+ * The sizes of the service over the days of the period that ends today, as
+ * the lines of the figure. Null when no run said a size by then.
+ */
+async function sizesOf(db: Executor, serviceId: string, period: SizePeriod, planned: Parameters<typeof sizeLines>[1], now: Date) {
+  const today = dayOf(now)
+  const firstDay = today - period + 1
+  const sizes = dailySizes(await sizePoints(db, serviceId, startOfDay(firstDay)), today, period)
+  if (sizes.total.every((bytes) => bytes === null)) return null
+  const lines = sizeLines(sizes, planned)
+  const most = Math.max(0, ...lines.flatMap((line) => line.values.flatMap((bytes) => bytes ?? [])))
+  return {
+    days: sizes.total.map((_, index) => formatDay(dayText(firstDay + index))),
+    lines,
+    scale: sizeScale(most),
+  }
+}
+
+/**
  * What an administrator and an owner look at every day: the state of each
- * policy, the newest runs, and who the owners are. The screen changes
- * nothing.
+ * policy, how the sizes went, the newest runs, the links, and who the owners
+ * are. The screen changes nothing.
  */
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { service } = await seenService(request, params.id)
   const db = getDb()
-  const [summaries, runs, labels, estimates, actual] = await Promise.all([
+  const now = new Date()
+  const period = sizePeriodOf(new URL(request.url).searchParams.get("days"))
+  const [summaries, runs, labels, plan, actual, growths, links, late] = await Promise.all([
     summariesOf(db, [service]),
     runsOf(db, service.id, { offset: 0, limit: RUNS_SHOWN }),
     destinationLabels(db),
-    pairEstimates(db, service.id),
-    actualChanges(db, service.id),
+    planOverview(db, service.id),
+    actualChanges(db, service.id, now),
+    pairGrowths(db, [service.id], now),
+    linksOf(db, service.id),
+    service.endedAt === null ? null : lateRunOf(db, service.id),
   ])
   const summary = summaries.get(service.id)
   return {
     service: { id: service.id, backup: service.backup, mine: service.mine },
-    policies: (summary?.rows ?? []).map((row) => policyView(row, labels, estimates, actual)),
+    policies: (summary?.rows ?? []).map((row) => policyView(row, labels, plan.estimates, actual)),
+    sizes: {
+      period,
+      totalBytes: summary?.totalBytes ?? null,
+      growthBytes: dailyGrowth(growths.get(service.id) ?? [], now),
+      figure: await sizesOf(db, service.id, period, plan.pairs, now),
+    },
     runs: runs.map((one) => runLineView(one, labels)),
+    late: late === null ? null : { host: late.host, startedAt: late.startedAt.toISOString() },
+    links,
     owners: service.owners.map((owner) => ({ accountName: owner.accountName, signedIn: owner.signedIn })),
   }
+}
+
+const PERIOD_LABEL: Record<SizePeriod, string> = { 30: "30 日", 90: "90 日", 365: "1 年" }
+
+/** The periods of the figure, as links: the address says which one is shown. */
+function Periods({ shown }: { shown: SizePeriod }) {
+  return (
+    <nav aria-label="図の期間" className="flex gap-1">
+      {SIZE_PERIODS.map((days) => (
+        <Link
+          key={days}
+          to={`?days=${days}`}
+          replace
+          preventScrollReset
+          aria-current={days === shown ? "true" : undefined}
+          className={cn(
+            "inline-flex h-6 items-center rounded-button border px-2.5 text-fs-label leading-none whitespace-nowrap",
+            days === shown ? "border-brand bg-brand-soft font-semibold text-brand-deep" : "border-border-soft bg-surface font-medium text-ink-mid hover:bg-brand-soft hover:text-ink",
+          )}
+        >
+          {PERIOD_LABEL[days]}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+/** A number of the service over its figure, with what it is. */
+function Figure({ name, children }: { name: string, children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-fs-label text-ink-soft">{name}</dt>
+      <dd className="text-fs-h2 leading-tight font-bold text-ink">{children}</dd>
+    </div>
+  )
 }
 
 /** The interval of a policy as the configuration file writes it (`1d`), in words. A text that is no duration is shown as it is. */
@@ -112,7 +185,7 @@ function Estimated({ bytes, measured, partial }: { bytes: number, measured: numb
 }
 
 export default function ServiceOverview({ loaderData }: Route.ComponentProps) {
-  const { service, policies, runs, owners } = loaderData
+  const { service, policies, sizes, runs, late, links, owners } = loaderData
   const under = `/services/${service.id}`
 
   return (
@@ -213,6 +286,30 @@ export default function ServiceOverview({ loaderData }: Route.ComponentProps) {
         </Card>
       )}
 
+      {sizes.figure !== null && (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <SectionHeading>合計の大きさの移り変わり</SectionHeading>
+            <Periods shown={sizes.period} />
+          </div>
+          <dl className="mt-3 flex flex-wrap gap-x-10 gap-y-2">
+            <Figure name="合計の大きさ">{sizes.totalBytes === null ? <Dash /> : formatSize(sizes.totalBytes)}</Figure>
+            <Figure name={`1 日に増える量 (直近 ${GROWTH_DAYS} 日)`}>{sizes.growthBytes === null ? <Dash /> : formatSignedSize(sizes.growthBytes)}</Figure>
+          </dl>
+          <div className="mt-3">
+            <LineChart
+              label={`合計の大きさの移り変わり (直近 ${PERIOD_LABEL[sizes.period]})`}
+              positions={sizes.figure.days}
+              positionName="日"
+              lines={sizes.figure.lines}
+              top={sizes.figure.scale.top}
+              ticks={sizes.figure.scale.ticks}
+              format={formatSize}
+            />
+          </div>
+        </Card>
+      )}
+
       <div className="grid grid-cols-3 items-start gap-4">
         {service.backup && (
           <div className="col-span-2">
@@ -221,6 +318,17 @@ export default function ServiceOverview({ loaderData }: Route.ComponentProps) {
                 <SectionHeading>直近の実行</SectionHeading>
                 {runs.length > 0 && <span className="text-fs-body-sm"><TextLink to={`${under}/runs`}>全ての実行を見る</TextLink></span>}
               </div>
+              {late !== null && (
+                <div className="mt-3">
+                  <Callout tone="warn">
+                    {"サービスを終了にした後に、実行が届いています (最後は、ホスト "}
+                    <Mono>{late.host}</Mono>
+                    {" が "}
+                    <Instant iso={late.startedAt} />
+                    {" に始めた実行)。ホストの crontab に zuke の行が残っているときは、消してください。"}
+                  </Callout>
+                </div>
+              )}
               <div className="mt-3">
                 {runs.length === 0
                   ? <EmptyNotice>実行の結果は、まだ届いていません。</EmptyNotice>
@@ -229,17 +337,45 @@ export default function ServiceOverview({ loaderData }: Route.ComponentProps) {
             </Card>
           </div>
         )}
-        <Card>
-          <SectionHeading>担当者</SectionHeading>
-          <ul className="mt-3">
-            {owners.map((owner) => (
-              <li key={owner.accountName} className="flex flex-wrap items-center gap-2 border-b border-brand-soft py-2 text-fs-body-sm last:border-b-0">
-                <Mono>{owner.accountName}</Mono>
-                {!owner.signedIn && <Tag>まだログインしていません</Tag>}
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <div className="flex flex-col gap-4">
+          <Card>
+            <SectionHeading>関連リンク</SectionHeading>
+            {links.length === 0
+              ? (
+                  <EmptyNotice>
+                    関連リンクは、まだありません。
+                    {service.mine && (
+                      <>
+                        <TextLink to={`${under}/settings`}>設定</TextLink>
+                        で書きます。
+                      </>
+                    )}
+                  </EmptyNotice>
+                )
+              : (
+                  <ul className="mt-3">
+                    {links.map((link, index) => (
+                      // An owner can save the same link twice: the place tells the two apart.
+                      <li key={`${index}\n${link.name}\n${link.url}`} className="flex flex-col gap-0.5 border-b border-brand-soft py-2 text-fs-body-sm last:border-b-0">
+                        <span className="font-semibold"><ExternalLink href={link.url}>{link.name}</ExternalLink></span>
+                        <span className="text-fs-label break-all text-ink-soft"><Mono>{link.url}</Mono></span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+          </Card>
+          <Card>
+            <SectionHeading>担当者</SectionHeading>
+            <ul className="mt-3">
+              {owners.map((owner) => (
+                <li key={owner.accountName} className="flex flex-wrap items-center gap-2 border-b border-brand-soft py-2 text-fs-body-sm last:border-b-0">
+                  <Mono>{owner.accountName}</Mono>
+                  {!owner.signedIn && <Tag>まだログインしていません</Tag>}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
       </div>
     </>
   )

@@ -306,6 +306,30 @@ describe("the copy of the configuration that storeRun keeps", () => {
     expect((await copies(first.id)).map((copy) => (copy.config as { marker: number }).marker)).toStrictEqual([1])
     expect((await copies(second.id)).map((copy) => (copy.config as { marker: number }).marker)).toStrictEqual([2])
   })
+
+  it("is stored without a token and without the values of the variables, when something else than zuke sent them", async () => {
+    const service = await seedService("a service")
+    const sent = {
+      service: { id: service.id, label: "a service" },
+      server: { url: "https://zuke.example.jp", token: "token-in-a-copy" },
+      before: [{ command: ["/bin/true"], env: { TOP: "value-at-the-top" } }],
+      policies: [{ name: "daily", before: [{ command: ["/bin/true"], env: { OF_POLICY: "value-of-a-policy" } }], destination: { name: "object-storage", type: "s3" } }],
+    }
+
+    await storeRun(getDb(), service.id, RUN_A, report({ ...rawOf(start(service.id)), config: sent }))
+    // A newer run of the host replaces the copy, and the copy that replaces it is stored in the same way.
+    await storeRun(getDb(), service.id, RUN_B, report({ ...rawOf(start(service.id, { startedAt: "2026-12-25T03:15:00Z" })), config: sent }))
+
+    const [copy] = await copies(service.id)
+    expect(copy?.config).toStrictEqual({
+      service: { id: service.id, label: "a service" },
+      server: { url: "https://zuke.example.jp" },
+      before: [{ command: ["/bin/true"], env: { TOP: null } }],
+      policies: [{ name: "daily", before: [{ command: ["/bin/true"], env: { OF_POLICY: null } }], destination: { name: "object-storage", type: "s3" } }],
+    })
+    // The run still says where it copied to.
+    expect((await rows(service.id)).map((row) => row.destination)).toStrictEqual(["object-storage", "object-storage"])
+  })
 })
 
 describe("storeRun, for any order and repetition of the requests", () => {

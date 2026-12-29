@@ -7,6 +7,8 @@ export interface TabItem {
   to: string
   /** The tab is the open one at its own address only, and not at the addresses under it. */
   end?: boolean
+  /** What the screen of the tab has that needs a look, as a sentence. The tab gets a mark, and the sentence is what the mark says. */
+  mark?: string
 }
 
 interface TabsProps {
@@ -30,6 +32,17 @@ export function Tabs({ label, items }: TabsProps) {
           )}
         >
           {item.label}
+          {item.mark !== undefined && (
+            <>
+              <span title={item.mark} className="ml-1.5 inline-flex size-4 items-center justify-center rounded-pill border border-warn-border bg-warn-bg align-[-0.15em] text-warn-fg">
+                <svg viewBox="0 0 12 12" aria-hidden="true" className="size-2.5">
+                  <path d="M6 2v4.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+                  <circle cx="6" cy="9.5" r="1.1" fill="currentColor" />
+                </svg>
+              </span>
+              <span className="sr-only">{` (${item.mark})`}</span>
+            </>
+          )}
         </NavLink>
       ))}
     </nav>

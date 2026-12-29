@@ -2,7 +2,7 @@ import fc from "fast-check"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
-import { CellInput, CellSelect, PartsMeter, seriesFill, Swatch } from "./index"
+import { CellInput, CellSelect, type ChartLine, DiffBlock, LineChart, PartsMeter, seriesFill, sizeScale, Swatch } from "./index"
 
 /** The shapes of the parts of a bar, in the order that they are drawn in: where each starts and how long it is, in percent. */
 function shapes(markup: string): { start: number, width: number }[] {
@@ -92,5 +92,89 @@ describe("the boxes in a row of a table", () => {
     expect(renderToStaticMarkup(<CellInput label="x" invalid defaultValue="" />)).toContain("aria-invalid=\"true\"")
     expect(renderToStaticMarkup(<CellInput label="x" defaultValue="" />)).not.toContain("aria-invalid")
     expect(renderToStaticMarkup(<CellSelect label="x" invalid><option>a</option></CellSelect>)).toContain("aria-invalid=\"true\"")
+  })
+})
+
+describe("DiffBlock", () => {
+  const markup = renderToStaticMarkup(
+    <DiffBlock
+      label="host-a の違い"
+      lines={[
+        { kind: "skipped", text: "12" },
+        { kind: "same", text: "{" },
+        { kind: "removed", text: "  <old>" },
+        { kind: "added", text: "  new" },
+        { kind: "added", text: "  new" },
+      ]}
+    />,
+  )
+  const rows = [...markup.matchAll(/<span class="block[^"]*">(.*?)<\/span>(?=<span class="block|<\/pre>)/g)].map((found) => found[1])
+
+  it("writes the sign of each line before it, as diff does, with the text escaped", () => {
+    expect(rows.slice(1)).toStrictEqual(["  {", "-   &lt;old&gt;", "+   new", "+   new"])
+  })
+
+  it("says how many lines a skipped row leaves out, to a reader who does not see the mark", () => {
+    expect(rows[0]).toContain("<span class=\"sr-only\">(同じ 12 行を省いています)</span>")
+    expect(rows[0]).toContain("aria-hidden=\"true\"")
+  })
+
+  it("is a named region that the keyboard can reach and scroll, with no style attribute", () => {
+    expect(markup).toContain("role=\"region\"")
+    expect(markup).toContain("aria-label=\"host-a の違い\"")
+    expect(markup).toContain("tabindex=\"0\"")
+    expect(markup).not.toContain("style=")
+  })
+})
+
+describe("LineChart", () => {
+  const days = ["2026-12-27", "2026-12-28", "2026-12-29"]
+  const total: ChartLine = { key: "total", name: "合計", of: "total", values: [null, 30, 70] }
+  const daily: ChartLine = { key: "daily", name: "daily", of: 1, values: [null, 10, 20] }
+  const weekly: ChartLine = { key: "weekly", name: "weekly", of: 2, values: [null, null, 50] }
+  const chart = (lines: ChartLine[], positions = days, most = 70) => {
+    const scale = sizeScale(most)
+    return renderToStaticMarkup(<LineChart label="大きさ" positions={positions} positionName="日" lines={lines} top={scale.top} ticks={scale.ticks} format={(value) => `${value}byte`} />)
+  }
+  const paths = (markup: string) => [...markup.matchAll(/<path d="([^"]*)" fill="none"/g)].map((found) => found[1] ?? "")
+
+  it("draws one path for each line, from the first day that has a value", () => {
+    const drawn = paths(chart([total, daily, weekly]))
+
+    expect(drawn).toHaveLength(3)
+    expect(drawn.map((path) => path.match(/[ML]/g)?.join(""))).toStrictEqual(["ML", "ML", "M"])
+  })
+
+  it("has a legend only for two lines or more", () => {
+    expect(chart([total])).not.toContain("<ul")
+    expect(chart([total, daily]).match(/<li /g)).toHaveLength(2)
+  })
+
+  it("has every value in the table, the newest day first, and a dash where there is none", () => {
+    const table = /<table.*<\/table>/.exec(chart([total, daily, weekly]))?.[0] ?? ""
+    const cells = [...table.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((row) => [...(row[1] ?? "").matchAll(/<t[dh][^>]*>(.*?)<\/t[dh]>/g)].map((cell) => cell[1]))
+
+    expect(cells).toStrictEqual([
+      ["日", "合計", "daily", "weekly"],
+      ["2026-12-29", "70byte", "20byte", "50byte"],
+      ["2026-12-28", "30byte", "10byte", "–"],
+      ["2026-12-27", "–", "–", "–"],
+    ])
+  })
+
+  it("is an image with a name", () => {
+    expect(chart([total])).toMatch(/<svg role="img" aria-label="大きさ"/)
+  })
+
+  it.each([
+    ["three lines", [total, daily, weekly], days, 70],
+    ["one day", [{ ...total, values: [5] }], ["2026-12-29"], 5],
+    ["no value", [{ ...total, values: [null, null, null] }], days, 0],
+    ["no day", [{ ...total, values: [] }], [], 0],
+  ])("has no style attribute and no broken number with %s", (_, lines, positions, most) => {
+    const markup = chart(lines, positions, most)
+
+    expect(markup).not.toContain("style=")
+    expect(markup).not.toMatch(/NaN|Infinity|undefined/)
   })
 })

@@ -8,7 +8,7 @@ import { newServiceToken } from "~/api/token.server"
 import { closePool, getDb } from "~/db/client.server"
 import { emptyDatabase } from "~/db/_empty.server"
 import { seedService, type SeededService } from "~/db/_seed.server"
-import { hostConfig, run, scan } from "~/db/schema"
+import { hostConfig, run, scan, service as serviceRow } from "~/db/schema"
 
 import * as runs from "./api-v1-runs"
 import * as scans from "./api-v1-scans"
@@ -401,5 +401,26 @@ describe("POST /api/v1/scans", () => {
 
     expect(response.status).toBe(405)
     expect(response.headers.get("Allow")).toBe("POST")
+  })
+})
+
+describe("a request with the token of a service that ended", () => {
+  beforeEach(async () => {
+    await getDb().update(serviceRow).set({ endedAt: new Date("2026-12-01T00:00:00Z") }).where(eq(serviceRow.id, service.id))
+  })
+
+  it("stores a run", async () => {
+    const response = await send("PUT", `/api/v1/runs/${RUN}`, service.token, JSON.stringify(start(service.id)), { "Content-Type": "application/json" })
+
+    expect(response.status).toBe(204)
+    expect(await getDb().select({ id: run.id }).from(run)).toStrictEqual([{ id: RUN }])
+    expect(await getDb().select({ host: hostConfig.host }).from(hostConfig)).toStrictEqual([{ host: "host-a" }])
+  })
+
+  it("stores a scan result", async () => {
+    const response = await send("POST", "/api/v1/scans", service.token, scanBody(), { "Content-Type": "application/x-ndjson", "Content-Encoding": "gzip" })
+
+    expect(response.status).toBe(200)
+    expect(await getDb().select({ serviceId: scan.serviceId }).from(scan)).toStrictEqual([{ serviceId: service.id }])
   })
 })

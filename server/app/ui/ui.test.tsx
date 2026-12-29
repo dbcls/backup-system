@@ -153,6 +153,18 @@ describe("the parts that lead to another screen", () => {
     expect(open("/services/x/settings")).toBeUndefined()
   })
 
+  it("says the mark of a tab as a sentence to a reader who does not see the mark", () => {
+    const html = render(<Tabs label="x" items={[{ label: "概要", to: "/a" }, { label: "導入", to: "/b", mark: "違うホストがあります" }]} />)
+    const [first = "", second = ""] = html.match(/<a[^>]*>.*?<\/a>/g) ?? []
+
+    expect(second).toContain("<span class=\"sr-only\"> (違うホストがあります)</span>")
+    expect(second).toContain("title=\"違うホストがあります\"")
+    expect(second).toContain("aria-hidden=\"true\"")
+    expect(first).not.toContain("sr-only")
+    expect(first).not.toContain("<svg")
+    expect(html).not.toContain("style=")
+  })
+
   it("marks the last part of a breadcrumb as the open screen, with no link", () => {
     const html = render(<Breadcrumb items={[{ label: "サービス", to: "/" }, { label: "humandbs" }]} />)
 

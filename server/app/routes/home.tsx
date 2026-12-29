@@ -2,8 +2,10 @@ import { readActor } from "~/auth/actor.server"
 import { getDb } from "~/db/client.server"
 import { destinationLabels } from "~/destinations/destinations.server"
 import { DestinationNames } from "~/destinations/views"
-import { formatSize } from "~/format"
+import { formatSignedSize, formatSize } from "~/format"
 import { listServices } from "~/services/services.server"
+import { dailyGrowth } from "~/services/sizes"
+import { pairGrowths } from "~/services/sizes.server"
 import { summariesOf } from "~/services/state.server"
 import { statusRank } from "~/services/status"
 import { ServiceStatusTag } from "~/services/status-view"
@@ -21,8 +23,13 @@ export async function loader({ request }: Route.LoaderArgs) {
   const actor = await readActor(request)
   if (actor === null) return { services: null }
   const db = getDb()
+  const now = new Date()
   const services = await listServices(db, actor)
-  const [summaries, labels] = await Promise.all([summariesOf(db, services), destinationLabels(db)])
+  const [summaries, labels, growths] = await Promise.all([
+    summariesOf(db, services),
+    destinationLabels(db),
+    pairGrowths(db, services.map((one) => one.id), now),
+  ])
   const listed = services.map((one) => {
     const summary = summaries.get(one.id)
     return {
@@ -32,6 +39,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       restorableAt: summary?.restorableAt?.toISOString() ?? null,
       destinations: (summary?.destinations ?? []).map((name) => ({ name, label: labels.get(name) ?? null })),
       totalBytes: summary?.totalBytes ?? null,
+      growthBytes: dailyGrowth(growths.get(one.id) ?? [], now),
       owners: one.owners.map((owner) => owner.accountName),
     }
   })
@@ -83,6 +91,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
                       <Th>最後に成功した時刻</Th>
                       <Th>保存先</Th>
                       <Th align="right">合計の大きさ</Th>
+                      <Th align="right">1 日に増える量</Th>
                       <Th>担当者</Th>
                     </tr>
                   </thead>
@@ -94,6 +103,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
                         <Td nowrap><Instant iso={one.restorableAt} /></Td>
                         <Td><DestinationNames items={one.destinations} /></Td>
                         <Td align="right">{one.totalBytes === null ? <Dash /> : formatSize(one.totalBytes)}</Td>
+                        <Td align="right">{one.growthBytes === null ? <Dash /> : formatSignedSize(one.growthBytes)}</Td>
                         <Td>{one.owners.join("、")}</Td>
                       </Tr>
                     ))}

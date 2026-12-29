@@ -646,6 +646,8 @@ interface ShownHostConfig {
 }
 
 const hostGroup = (page: Page, host: string): Locator => page.getByRole("group", { name: `ホスト ${host}`, exact: true })
+/** The groups of the files of the hosts. A group of a copy that a host sent is named `ホスト <host> の写し`. */
+const HOST_FILE_GROUPS = /^ホスト \S+$/
 
 /** The configuration file of a host, as the setup screen shows it. */
 async function shownHostConfig(page: Page, host: string): Promise<ShownHostConfig> {
@@ -986,7 +988,7 @@ test("a plan of two hosts gives each host a file with its own policy and the com
   await save(page, id)
 
   await expect(hostGroup(page, "e2e-host-a").first()).toBeVisible()
-  const names = await page.getByRole("group", { name: /^ホスト / }).evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")))
+  const names = await page.getByRole("group", { name: HOST_FILE_GROUPS }).evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")))
   expect([...new Set(names)]).toStrictEqual(["ホスト e2e-host-a", "ホスト e2e-host-b"])
   // Steps 5, 6 and 7 each have the group of each host.
   expect(names).toHaveLength(6)
@@ -1070,7 +1072,7 @@ test("an administrator who is no owner is given neither the files of the hosts n
   }
   expect((await admin.goto(`/services/${id}/setup`))?.status()).toBe(200)
   await expect(admin.getByRole("heading", { name: "ホストから届いた実行の設定の写し" })).toBeVisible()
-  await expect(admin.getByRole("group", { name: /^ホスト / })).toHaveCount(0)
+  await expect(admin.getByRole("group", { name: HOST_FILE_GROUPS })).toHaveCount(0)
   // The whole document, which has the data that the script reads too.
   const document = await admin.content()
   expect(document).not.toContain(token)

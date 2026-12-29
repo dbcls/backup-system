@@ -5,9 +5,11 @@ import { createdAt, primaryId } from "./common"
 /**
  * The operations that are recorded: the ones that change who may see a
  * service, who administers the Zuke server, what `zuke` may send with, and
- * what an administrator registers. Signing in is not one of them, and neither
- * is a request of `zuke`: the rows of the scan results and the runs are the
- * record of those.
+ * what an administrator registers, and the ones that end a service and take
+ * the end back. An administrator removes the data of a service that ended
+ * from the destinations, and reads here who ended it. Signing in is not
+ * recorded, and neither is a request of `zuke`: the rows of the scan results
+ * and the runs are the record of those.
  *
  * **A value is only ever added, at the end.** The records are never
  * rewritten, so a value that a record has stays.
@@ -26,6 +28,8 @@ export const EVENT_ACTIONS = [
   "delete-destination",
   "register-notification-target",
   "delete-notification-target",
+  "end-service",
+  "reopen-service",
 ] as const
 
 export const eventAction = pgEnum("event_action", EVENT_ACTIONS)

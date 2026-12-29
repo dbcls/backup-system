@@ -1,11 +1,15 @@
 /**
  * Samples for looking at the screens in development: a service for every
  * state that a service shows, with runs that end in every way, the
- * destinations that they copy to, a notification target, and the scan
- * results and the plans that the screen of the policies shows.
+ * destinations that they copy to, a notification target, the scan results
+ * and the plans that the screen of the policies shows, links, and hosts
+ * whose configuration file is and is not the one that the plan makes.
  *
  * The runs and the scan result are stored through the same functions as a
- * request of `zuke`, with times counted back from now. Every sample service
+ * request of `zuke`, with times counted back from now. At the end, the times
+ * that the Zuke server wrote when they arrived are set to the times that the
+ * hosts sent, so that the samples read as if they had arrived over months.
+ * Every sample service
  * has an owner named `zuke-samples`, which is how `remove` finds them. The
  * account that is named on the command line is added as an owner too, so the
  * samples are in its list once it is signed in.
@@ -19,21 +23,25 @@
 
 import { createHash, randomUUID } from "node:crypto"
 
-import { eq, inArray } from "drizzle-orm"
+import { eq, inArray, sql } from "drizzle-orm"
 
 import { parseRunReport } from "~/api/run-report"
 import { storeRun } from "~/api/runs.server"
 import { scanLimits, storeScan } from "~/api/scans.server"
+import { loadConfig } from "~/config.server"
 import { closePool, getDb, getOwnerDb } from "~/db/client.server"
-import { destination, event, notificationTarget, service, serviceOwner } from "~/db/schema"
+import { destination, event, hostConfig as hostConfigRow, notificationTarget, plan as planRow, run, service, serviceOwner } from "~/db/schema"
 import { createDestination, setDestinationClosed } from "~/destinations/destinations.server"
 import { type DestinationInput, TIB as ONE_TIB } from "~/destinations/names"
 import { createNotificationTarget } from "~/notifications/targets.server"
+import { hostConfig } from "~/plan/config"
 import type { Plan } from "~/plan/model"
 import { savePlan } from "~/plan/plan.server"
+import { configFacts } from "~/plan/setup.server"
 import { fetchJson, refreshPrices } from "~/prices/store.server"
+import { sentCopy } from "~/services/config-diff"
 import { cleanAccountName } from "~/services/names"
-import { addOwner, createService } from "~/services/services.server"
+import { addOwner, createService, saveLinks } from "~/services/services.server"
 
 const USAGE = `usage:
   npm run samples:add -- <account name>
@@ -140,6 +148,8 @@ interface RunSketch {
   changing?: number
   snapshots?: { count: number, oldest: number }
   afterStoppedRun?: boolean
+  /** The copy of the configuration file that the run sends, when it is not the one that is written from `policies`. */
+  config?: unknown
 }
 
 async function send(serviceId: string, sketch: RunSketch): Promise<void> {
@@ -148,7 +158,7 @@ async function send(serviceId: string, sketch: RunSketch): Promise<void> {
     host: sketch.host,
     policy: sketch.policy,
     started_at: instant(sketch.startedAt),
-    config: { service: { id: serviceId, label: "sample" }, server: { url: "https://zuke.example.jp" }, policies: sketch.policies },
+    config: sketch.config ?? { service: { id: serviceId, label: "sample" }, server: { url: "https://zuke.example.jp" }, policies: sketch.policies },
   }
   const finishedAt = instant(sketch.startedAt + (sketch.minutes ?? 30) * MINUTE)
   const sent = Math.round(sketch.sentBytes ?? 0)
@@ -176,8 +186,21 @@ async function send(serviceId: string, sketch: RunSketch): Promise<void> {
   await storeRun(db, serviceId, randomUUID(), parsed.report)
 }
 
+interface HistoryOf {
+  count: number
+  step: number
+  ago?: number
+  currentBytes: number
+  dailyBytes: number
+  hour?: number
+  /** The copy that the newest of the runs sends, when the host runs another file than the one that is written from `policies`. */
+  newestConfig?: unknown
+  /** What the earlier contents hold after the run that is `index` runs before the newest, when it is not what the policy keeps. */
+  historyBytes?: (index: number) => number
+}
+
 /** A policy that ran every `step` days for `count` times, the newest one `ago` days ago, growing a little each time. */
-async function history(serviceId: string, host: string, policy: Policy, policies: Policy[], more: { count: number, step: number, ago?: number, currentBytes: number, dailyBytes: number, hour?: number }): Promise<void> {
+async function history(serviceId: string, host: string, policy: Policy, policies: Policy[], more: HistoryOf): Promise<void> {
   const ago = more.ago ?? 0
   for (let index = more.count - 1; index >= 0; index--) {
     const startedAt = TODAY - (ago + index * more.step) * DAY + (more.hour ?? 0) * 60 * MINUTE
@@ -190,10 +213,11 @@ async function history(serviceId: string, host: string, policy: Policy, policies
       status: "success",
       minutes: 20 + (index * 7) % 25,
       currentBytes: more.currentBytes - index * more.step * more.dailyBytes * 0.1,
-      historyBytes: kept * more.step * more.dailyBytes * 0.4,
+      historyBytes: more.historyBytes?.(index) ?? kept * more.step * more.dailyBytes * 0.4,
       sentBytes: more.step * more.dailyBytes,
       changing: index % 9 === 0 ? 2 : 0,
       snapshots: { count: kept, oldest: startedAt - (kept - 1) * more.step * DAY },
+      ...(index === 0 && more.newestConfig !== undefined ? { config: more.newestConfig } : {}),
     })
   }
 }
@@ -262,6 +286,22 @@ async function planned(serviceId: string, plan: Plan): Promise<void> {
   if (!outcome.saved) throw new Error(`the sample plan was not saved: ${JSON.stringify(outcome)}`)
 }
 
+/**
+ * The copy that `zuke run` sends from a host that has the configuration file
+ * that the Zuke server puts out for it now: the host runs what the plan says.
+ */
+async function putOut(serviceId: string, host: string): Promise<Record<string, unknown>> {
+  const read = await configFacts(db, { id: serviceId, label: "sample" }, { url: loadConfig(process.env).publicUrl, token: "" })
+  const config = read === null ? null : hostConfig(read.facts, host)
+  if (config === null) throw new Error(`the sample plan has no configuration file for the host ${host}`)
+  return sentCopy(config) as Record<string, unknown>
+}
+
+/** Says that the plan of the service was saved `ago` days ago: the copies that arrived since are of runs after the save. */
+async function savedAgo(serviceId: string, ago: number): Promise<void> {
+  await db.update(planRow).set({ savedAt: new Date(Date.now() - ago * DAY) }).where(eq(planRow.serviceId, serviceId))
+}
+
 /** A policy of a sample plan. The id is the name: a sample plan is saved once. */
 function policy(name: string, slot: number, everyDays: number, keepSnapshots: number, destination: string | null, startMinute: number): Plan["policies"][number] {
   return { id: name, name, everyDays, keepSnapshots, destination, startMinute, weekday: everyDays === 7 ? 0 : null, slot, maxRemoved: null, lockFile: "", credentialsFile: "" }
@@ -286,30 +326,17 @@ async function add(accountName: string): Promise<void> {
   }
 
   // Every policy succeeds; one host, three destinations, and a policy that was renamed.
+  // The host runs the file that the plan makes, and the service has links.
   const humandbs = await make("humandbs-production")
+  await saveLinks(db, humandbs, [
+    { name: "戻す手順", url: "https://github.com/example/humandbs/blob/main/docs/restore.md" },
+    { name: "repository", url: "https://github.com/example/humandbs" },
+    { name: "監視の dashboard", url: "https://grafana.example.jp/d/humandbs/overview?orgId=1&from=now-7d" },
+  ])
   const daily: Policy = { name: "daily", every: "1d", keep_snapshots: 30, sources: [{ name: "dump", path: "/data/humandbs/backup/db" }, { name: "uploads", path: "/data/humandbs/uploads" }], destination: S3("nii-object") }
   const weekly: Policy = { name: "weekly", every: "7d", keep_snapshots: 8, sources: [{ name: "runs", path: "/data/humandbs/runs" }], destination: S3("kashiwa-tape") }
-  const monthly: Policy = { name: "monthly", every: "30d", keep_snapshots: 12, sources: [{ name: "archive", path: "/data/humandbs/archive" }], destination: AWS }
+  const monthly: Policy = { name: "monthly", every: "31d", keep_snapshots: 12, sources: [{ name: "archive", path: "/data/humandbs/archive" }], destination: AWS }
   const former: Policy = { ...weekly, name: "every-3-days", every: "3d", keep_snapshots: 10 }
-  await history(humandbs, "a014", former, [daily, former], { count: 6, step: 3, ago: 70, currentBytes: 0.9 * TIB, dailyBytes: 4 * GIB })
-  await history(humandbs, "a014", monthly, [daily, weekly, monthly], { count: 3, step: 30, ago: 5, currentBytes: 3.0 * TIB, dailyBytes: 0.2 * GIB, hour: 2 })
-  await history(humandbs, "a014", weekly, [daily, weekly, monthly], { count: 8, step: 7, ago: 2, currentBytes: 2.3 * TIB, dailyBytes: 20 * GIB, hour: 1 })
-  await history(humandbs, "a014", daily, [daily, weekly, monthly], { count: 64, step: 1, currentBytes: 2.6 * TIB, dailyBytes: 2.5 * GIB })
-  await send(humandbs, { host: "a014", policy: "daily", policies: [daily, weekly, monthly], startedAt: TODAY - 12 * DAY + 5 * MINUTE, status: "skipped" })
-  await send(humandbs, { host: "a014", policy: "daily", policies: [daily, weekly, monthly], startedAt: TODAY - 20 * DAY - 6 * 60 * MINUTE, status: "running" })
-  await send(humandbs, {
-    host: "a014",
-    policy: "daily",
-    policies: [daily, weekly, monthly],
-    startedAt: TODAY - 9 * DAY + 12 * 60 * MINUTE,
-    status: "partial",
-    minutes: 31,
-    unreadable: 3,
-    currentBytes: 2.58 * TIB,
-    historyBytes: 29 * GIB,
-    sentBytes: 2.1 * GIB,
-    snapshots: { count: 30, oldest: TODAY - 38 * DAY },
-  })
   // The tree of the screen of the policies: a directory with more directories under it than one page shows,
   // one that the scan could not read all of, and one that the plan chose and a later scan does not have.
   const batches: Dir[] = Array.from({ length: 314 }, (_, index) => ({ name: `batch-${String(index + 1).padStart(4, "0")}`, own: [3000, (4 + index % 7) * GIB, 0.003 * GIB] }))
@@ -354,12 +381,45 @@ async function add(accountName: string): Promise<void> {
       { host: "a014", path: "/home/humandbs/backup/dump", policy: "daily" },
     ],
   })
+  await savedAgo(humandbs, 30)
   // The newest scan does not have `old-exports` any more.
   await scanned(humandbs, "a014", "/data/humandbs", humandbsTree(false))
+  await history(humandbs, "a014", former, [daily, former], { count: 6, step: 3, ago: 70, currentBytes: 0.9 * TIB, dailyBytes: 4 * GIB })
+  await history(humandbs, "a014", monthly, [daily, weekly, monthly], { count: 3, step: 30, ago: 5, currentBytes: 3.0 * TIB, dailyBytes: 0.2 * GIB, hour: 2 })
+  await history(humandbs, "a014", weekly, [daily, weekly, monthly], { count: 8, step: 7, ago: 2, currentBytes: 2.3 * TIB, dailyBytes: 20 * GIB, hour: 1 })
+  // The newest run of the host sends the file that the plan makes: the copy is the same as the plan.
+  await history(humandbs, "a014", daily, [daily, weekly, monthly], { count: 64, step: 1, currentBytes: 2.6 * TIB, dailyBytes: 2.5 * GIB, newestConfig: await putOut(humandbs, "a014") })
+  await send(humandbs, { host: "a014", policy: "daily", policies: [daily, weekly, monthly], startedAt: TODAY - 12 * DAY + 5 * MINUTE, status: "skipped" })
+  await send(humandbs, { host: "a014", policy: "daily", policies: [daily, weekly, monthly], startedAt: TODAY - 20 * DAY - 6 * 60 * MINUTE, status: "running" })
+  await send(humandbs, {
+    host: "a014",
+    policy: "daily",
+    policies: [daily, weekly, monthly],
+    startedAt: TODAY - 9 * DAY + 12 * 60 * MINUTE,
+    status: "partial",
+    minutes: 31,
+    unreadable: 3,
+    currentBytes: 2.58 * TIB,
+    historyBytes: 29 * GIB,
+    sentBytes: 2.1 * GIB,
+    snapshots: { count: 30, oldest: TODAY - 38 * DAY },
+  })
 
-  // The newest two runs failed.
+  // The newest two runs failed. The owner changed how many snapshots the plan keeps and did not replace
+  // the file on the host: one value differs. An older host that the plan does not have still has its copy.
   const search = await make("search-production")
+  await saveLinks(db, search, [{ name: "運用の手順", url: "https://wiki.example.jp/search/operations" }])
   const searchDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 14, sources: [{ name: "index", path: "/srv/search/index" }], destination: S3("nii-object") }
+  await scanned(search, "search01", "/srv/search", { under: [{ name: "index", own: [8200, 1.2 * TIB, 3.4 * GIB] }, { name: "tmp", own: [300, 14 * GIB, 6 * GIB] }] })
+  await planned(search, {
+    policies: [policy("daily", 1, 1, 30, "nii-object", 2 * 60)],
+    choices: [{ host: "search01", path: "/srv/search/index", policy: "daily" }],
+    commands: [],
+  })
+  await savedAgo(search, 10)
+  const searchPut = await putOut(search, "search01")
+  const searchOnHost = { ...searchPut, policies: (searchPut.policies as Record<string, unknown>[]).map((one) => ({ ...one, keep_snapshots: 14 })) }
+  await history(search, "search00", searchDaily, [searchDaily], { count: 5, step: 1, ago: 40, currentBytes: 1.1 * TIB, dailyBytes: 3 * GIB })
   await history(search, "search01", searchDaily, [searchDaily], { count: 20, step: 1, ago: 2, currentBytes: 1.2 * TIB, dailyBytes: 3.4 * GIB })
   for (const ago of [1, 0]) {
     await send(search, {
@@ -370,45 +430,51 @@ async function add(accountName: string): Promise<void> {
       status: "failure",
       minutes: 4,
       reason: "zuke: copy to the destination nii-object: put current/index/segments_8k2.cfs: connection reset by peer (after 4 retries)",
+      config: searchOnHost,
     })
   }
 
-  await scanned(search, "search01", "/srv/search", { under: [{ name: "index", own: [8200, 1.2 * TIB, 3.4 * GIB] }, { name: "tmp", own: [300, 14 * GIB, 6 * GIB] }] })
-  await planned(search, {
-    policies: [policy("daily", 1, 1, 14, "nii-object", 2 * 60)],
-    choices: [{ host: "search01", path: "/srv/search/index", policy: "daily" }],
-    commands: [],
-  })
-
-  // One host of two could not read some files.
+  // Three hosts. One runs the file that the plan makes and could not read some files. One runs a file
+  // that was written by hand before the plan. One has a policy in the plan and has not run yet.
+  // The plan holds more than the destination has room for.
   const archive = await make("archive-db")
   const archiveDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 30, sources: [{ name: "data", path: "/data/archive" }], destination: S3("kashiwa-tape") }
-  await history(archive, "arc1", archiveDaily, [archiveDaily], { count: 12, step: 1, ago: 1, currentBytes: 20.4 * TIB, dailyBytes: 26 * GIB })
-  await history(archive, "arc2", archiveDaily, [archiveDaily], { count: 12, step: 1, currentBytes: 21.4 * TIB, dailyBytes: 26 * GIB })
-  await send(archive, { host: "arc1", policy: "daily", policies: [archiveDaily], startedAt: TODAY, status: "partial", minutes: 95, unreadable: 12, currentBytes: 20.4 * TIB, historyBytes: 120 * GIB, sentBytes: 25 * GIB, snapshots: { count: 13, oldest: TODAY - 12 * DAY } })
-
-  // The plan of two hosts has a policy for each, and holds more than the destination has room for.
   await scanned(archive, "arc1", "/data/archive", { under: [{ name: "current", own: [2_100_000, 250 * TIB, 3 * TIB] }, { name: "staging", own: [40_000, 6 * TIB, 2 * TIB] }] })
   await scanned(archive, "arc2", "/data/archive", { under: [{ name: "current", own: [240_000, 21.4 * TIB, 26 * GIB] }] })
+  await scanned(archive, "arc3", "/data/archive", { under: [{ name: "current", own: [12_000, 40 * GIB, 0.2 * GIB] }] })
   await planned(archive, {
-    policies: [policy("daily", 1, 1, 30, "kashiwa-tape", 2 * 60 + 30), policy("daily-arc2", 2, 1, 30, "kashiwa-tape", 3 * 60)],
+    policies: [policy("daily", 1, 1, 30, "kashiwa-tape", 2 * 60 + 30), policy("daily-arc2", 2, 1, 30, "kashiwa-tape", 3 * 60), policy("daily-arc3", 3, 1, 30, "kashiwa-tape", 3 * 60 + 30)],
     choices: [
       { host: "arc1", path: "/data/archive/current", policy: "daily" },
       { host: "arc2", path: "/data/archive/current", policy: "daily-arc2" },
+      { host: "arc3", path: "/data/archive/current", policy: "daily-arc3" },
     ],
-    // A command for every policy is in the configuration files of both hosts.
+    // A command for every policy is in the configuration files of all the hosts.
     commands: [before(null, "/opt/archive/bin/flush.sh", { timeout: "10m" })],
   })
+  await savedAgo(archive, 3)
+  const arc1Put = await putOut(archive, "arc1")
+  await history(archive, "arc1", archiveDaily, [archiveDaily], { count: 12, step: 1, ago: 1, currentBytes: 20.4 * TIB, dailyBytes: 26 * GIB })
+  await history(archive, "arc2", archiveDaily, [archiveDaily], { count: 12, step: 1, currentBytes: 21.4 * TIB, dailyBytes: 26 * GIB })
+  await send(archive, { host: "arc1", policy: "daily", policies: [archiveDaily], startedAt: TODAY, status: "partial", minutes: 95, unreadable: 12, currentBytes: 20.4 * TIB, historyBytes: 120 * GIB, sentBytes: 25 * GIB, snapshots: { count: 13, oldest: TODAY - 12 * DAY }, config: arc1Put })
 
-  // A run is going on.
+  // A run is going on. The owner kept fewer snapshots some days ago, and the copy got smaller.
+  // The plan was saved after the newest copy arrived: the file on the host is the one from before.
   const submission = await make("submission-production")
-  const submissionDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 30, sources: [{ name: "dump", path: "/home/submission/backup" }], destination: S3("nii-object") }
-  await history(submission, "sub-app1", submissionDaily, [submissionDaily], { count: 9, step: 1, ago: 1, currentBytes: 109.3 * GIB, dailyBytes: 1.1 * GIB })
+  const submissionDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 7, sources: [{ name: "dump", path: "/home/submission/backup" }], destination: S3("nii-object") }
+  await history(submission, "sub-app1", submissionDaily, [submissionDaily], {
+    count: 16,
+    step: 1,
+    ago: 1,
+    currentBytes: 109.3 * GIB,
+    dailyBytes: 1.1 * GIB,
+    historyBytes: (index) => (index >= 4 ? 13.2 : 3.1) * GIB,
+  })
   await send(submission, { host: "sub-app1", policy: "daily", policies: [submissionDaily], startedAt: Date.now() - 20 * MINUTE, status: "running" })
 
   await scanned(submission, "sub-app1", "/home/submission", { under: [{ name: "backup", own: [420, 109.3 * GIB, 1.1 * GIB] }, { name: "app", own: [61_000, 3.2 * GIB, 0] }] })
   await planned(submission, {
-    policies: [policy("daily", 1, 1, 30, "nii-object", 2 * 60 + 10)],
+    policies: [policy("daily", 1, 1, 7, "nii-object", 2 * 60 + 10)],
     choices: [{ host: "sub-app1", path: "/home/submission/backup", policy: "daily" }],
     commands: [],
   })
@@ -417,7 +483,7 @@ async function add(accountName: string): Promise<void> {
   const wiki = await make("wiki")
   await scanned(wiki, "wiki01", "/var/lib/wiki", { under: [{ name: "attachments", own: [84_000, 61 * GIB, 0.2 * GIB] }, { name: "db-dump", own: [7, 9 * GIB, 9 * GIB] }, { name: "sessions", own: [12_000, 0.4 * GIB, 0.4 * GIB] }] }, { small: false })
 
-  // Copies to a destination that nobody registered.
+  // Copies to a destination that nobody registered, with a file written by hand: no plan to compare the copy with.
   const notebook = await make("lab-notebook")
   const notebookDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 7, sources: [{ name: "notes", path: "/srv/notebook" }], destination: S3("my-bucket") }
   await history(notebook, "note1", notebookDaily, [notebookDaily], { count: 4, step: 1, currentBytes: 1.2 * GIB, dailyBytes: 0.01 * GIB })
@@ -430,6 +496,19 @@ async function add(accountName: string): Promise<void> {
   const oldDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 7, sources: [{ name: "data", path: "/var/portal" }], destination: OLD_NAS }
   await history(old, "portal0", oldDaily, [oldDaily], { count: 5, step: 1, ago: 90, currentBytes: 12.4 * GIB, dailyBytes: 0.05 * GIB })
   await db.update(service).set({ endedAt: new Date(TODAY - 80 * DAY) }).where(eq(service.id, old))
+
+  // Ended three days ago, and the crontab of its host still has the line: runs go on arriving.
+  const legacy = await make("legacy-batch")
+  const legacyDaily: Policy = { name: "daily", every: "1d", keep_snapshots: 14, sources: [{ name: "out", path: "/srv/batch/out" }], destination: OLD_NAS }
+  await history(legacy, "batch2", legacyDaily, [legacyDaily], { count: 24, step: 1, currentBytes: 86 * GIB, dailyBytes: 0.9 * GIB })
+  await db.update(service).set({ endedAt: new Date(TODAY - 3 * DAY + 10 * 60 * MINUTE) }).where(eq(service.id, legacy))
+
+  // The Zuke server wrote the time of now on everything as it arrived. A sample reads as if each run
+  // had arrived when its host sent it: which runs arrived after a service ended, and which copy
+  // arrived after a plan was saved, are told by these times.
+  const samples = db.select({ id: serviceOwner.serviceId }).from(serviceOwner).where(eq(serviceOwner.accountName, MARK.accountName))
+  await db.update(run).set({ receivedAt: sql`${run.startedAt} + interval '1 second'`, resultReceivedAt: sql`${run.finishedAt}` }).where(inArray(run.serviceId, samples))
+  await db.update(hostConfigRow).set({ receivedAt: sql`${hostConfigRow.startedAt} + interval '1 second'` }).where(inArray(hostConfigRow.serviceId, samples))
 
   await createNotificationTarget(db, MARK, NOTIFICATION_TARGET)
   // The prices of the sample that takes them from AWS. Without the internet, the screens show the defaults.

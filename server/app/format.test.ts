@@ -1,7 +1,7 @@
 import fc from "fast-check"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { durationSeconds, formatDay, formatDuration, formatInstant, formatNumber, formatSize, formatUsd, formatYen, snapshotInstant } from "./format"
+import { durationSeconds, formatDay, formatDuration, formatInstant, formatNumber, formatSignedSize, formatSize, formatUsd, formatYen, snapshotInstant } from "./format"
 
 describe("formatInstant", () => {
   afterEach(() => {
@@ -65,6 +65,29 @@ describe("formatSize", () => {
       expect(units).toContain(unit)
       expect(Number(number)).toBeLessThan(1000)
       expect(Math.abs(written - bytes)).toBeLessThanOrEqual(bytes * 0.01)
+    }))
+  })
+})
+
+describe("formatSignedSize", () => {
+  it.each([
+    [0, "0 B"],
+    [-0, "0 B"],
+    [-0.4, "0 B"],
+    [0.4, "0 B"],
+    [-0.6, "\u22121 B"],
+    [999.6, "0.98 KiB"],
+    [1536, "1.50 KiB"],
+    [-1536, "\u22121.50 KiB"],
+    [-2.31 * 1024 ** 3, "\u22122.31 GiB"],
+  ])("writes %d as %s", (bytes, text) => {
+    expect(formatSignedSize(bytes)).toBe(text)
+  })
+
+  it("writes a loss as the size with a minus sign before it, and no hyphen", () => {
+    fc.assert(fc.property(fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }), (bytes) => {
+      expect(formatSignedSize(-bytes)).toBe(`\u2212${formatSignedSize(bytes)}`)
+      expect(formatSignedSize(bytes)).toBe(formatSize(bytes))
     }))
   })
 })

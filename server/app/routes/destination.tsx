@@ -9,7 +9,8 @@ import { priceListViews, priceRegionOf, pricesFor, unitPricesOf } from "~/destin
 import { ownedServiceIds, usageByService, usageForReader } from "~/destinations/usage.server"
 import { PriceNote, TypeTag, UnitPrice, Usage } from "~/destinations/views"
 import { formatDay, formatNumber, formatSize, formatUsd, formatYen } from "~/format"
-import { Breadcrumb, Button, ButtonLink, Callout, Card, ConfirmButton, Dash, EmptyNotice, Fact, Facts, Lead, Mono, Page, PageHeading, SectionHeading, Soft, Table, Tag, Td, TextLink, Th, Tr } from "~/ui"
+import { lateServicesAt } from "~/services/services.server"
+import { Breadcrumb, Button, ButtonLink, Callout, Card, ConfirmButton, Dash, EmptyNotice, Fact, Facts, Lead, Mono, Page, PageHeading, SectionHeading, Soft, StatusTag, Table, Tag, Td, TextLink, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/destination"
 
@@ -34,6 +35,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   ])
   const usageBytes = all.reduce((sum, one) => sum + (one.bytes ?? 0), 0)
   const forReader = usageForReader(all, { isAdmin: actor.isAdmin, owned })
+  const late = await lateServicesAt(db, found.name, forReader.services.flatMap((one) => one.endedAt === null ? [] : [one.serviceId]))
   const region = priceRegionOf(found)
   const storageClass = awsClassOf(found.place)
   const aws = region === null ? undefined : prices.aws.get(region)
@@ -55,7 +57,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     priceTable: aws === undefined || storageClass === null ? null : awsPriceTable(aws.prices, storageClass, prices.rate.yenPerUsd),
     rate: prices.rate,
     priceLists: priceListViews(prices),
-    services: forReader.services.map((one) => ({ id: one.serviceId, label: one.label, bytes: one.bytes, endedAt: one.endedAt?.toISOString() ?? null })),
+    services: forReader.services.map((one) => ({
+      id: one.serviceId,
+      label: one.label,
+      bytes: one.bytes,
+      endedAt: one.endedAt?.toISOString() ?? null,
+      /** A run that copies here arrived after the service ended. */
+      late: late.has(one.serviceId),
+    })),
     othersBytes: forReader.othersBytes,
     /** Only a destination that no run names can be deleted. */
     deletable: actor.isAdmin && !used,
@@ -276,6 +285,7 @@ export default function Destination({ loaderData, actionData }: Route.ComponentP
                             <span className="inline-flex flex-wrap items-center gap-2">
                               <TextLink to={`/services/${one.id}`}>{one.label}</TextLink>
                               {one.endedAt !== null && <Tag>終了</Tag>}
+                              {one.late && <StatusTag tone="warning" mark="alert">終了の後に、実行が届いた</StatusTag>}
                             </span>
                           </Td>
                           <Td align="right">{one.bytes === null ? <Dash /> : formatSize(one.bytes)}</Td>
