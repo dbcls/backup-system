@@ -77,6 +77,7 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 - 色、文字の大きさ、余白、角丸は、`server/app/app.css` の token で決め、画面は token から出来る class だけを使う。値は、BSI の他のサイト (db-portal、bsllmner-viewer) と同じにしてある。
 - 画面は、`server/app/ui/` の部品を並べて作る。ボタン、入力欄、表、状態の Tag のような要素を、画面ごとに書かない。header と footer は `server/app/shell/` にある。
 - 画面に `style` の属性を書かない。Content-Security-Policy が inline の style を断るので、ブラウザが無視する ([server.md](server.md) の「ログインと権限」)。
+- ボタンには icon を付け、文に「する」を付けない。表の行のように場所が狭いところでは、`IconButton` で icon だけにする。
 - 状態は、色だけで伝えない。形と名前を付ける。
 - ポリシーを見分ける色は、`app.css` の `series` の 8 色で、順番を変えない。隣り合う色が、色の見え方が違う人にも見分けられる順である。色の横には、必ず名前を書く。
 - 図の長さは、SVG の属性で書く (`Meter`、`PartsMeter`)。inline の style を使えないためである。

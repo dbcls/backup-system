@@ -1,4 +1,4 @@
-import { Button, EmptyNotice, Icon, SelectField, TextArea, TextField } from "~/ui"
+import { Button, EmptyNotice, Icon, IconButton, SelectField, TextArea, TextField } from "~/ui"
 
 import type { Command, Plan } from "../model"
 import { DEFAULT_TIMEOUT, hasCronPercent, hasUncheckedPipe, MAX_COMMAND_LINE, MAX_COMMANDS, type PlanProblem, problemOf } from "../names"
@@ -56,10 +56,10 @@ export function Commands({ plan, problems, dispatch }: CommandsProps) {
                             onChange={(event) => { change({ line: event.target.value }) }}
                           />
                         </div>
-                        <div className="flex gap-1 pt-[1.6rem]">
-                          <Button type="button" size="xs" kind="quiet" disabled={!canMove(plan.commands, one.id, -1)} aria-label={`上へ (${index + 1} 行目のコマンド)`} onClick={() => { dispatch({ type: "move-command", id: one.id, by: -1 }) }}>上へ</Button>
-                          <Button type="button" size="xs" kind="quiet" disabled={!canMove(plan.commands, one.id, 1)} aria-label={`下へ (${index + 1} 行目のコマンド)`} onClick={() => { dispatch({ type: "move-command", id: one.id, by: 1 }) }}>下へ</Button>
-                          <Button type="button" size="xs" kind="quiet" aria-label={`消す (${index + 1} 行目のコマンド)`} onClick={() => { dispatch({ type: "remove-command", id: one.id }) }}>消す</Button>
+                        <div className="mt-[1.6rem] flex h-box items-center gap-1">
+                          <IconButton type="button" icon="arrow-up" disabled={!canMove(plan.commands, one.id, -1)} label={`上へ (${index + 1} 行目のコマンド)`} onClick={() => { dispatch({ type: "move-command", id: one.id, by: -1 }) }} />
+                          <IconButton type="button" icon="arrow-down" disabled={!canMove(plan.commands, one.id, 1)} label={`下へ (${index + 1} 行目のコマンド)`} onClick={() => { dispatch({ type: "move-command", id: one.id, by: 1 }) }} />
+                          <Button type="button" size="xs" kind="quiet" icon="trash" aria-label={`削除 (${index + 1} 行目のコマンド)`} onClick={() => { dispatch({ type: "remove-command", id: one.id }) }}>削除</Button>
                         </div>
                       </div>
                       {hasCronPercent(one.line) && (
@@ -135,7 +135,7 @@ export function Commands({ plan, problems, dispatch }: CommandsProps) {
             if (added !== null) dispatch({ type: "add-command", command: added })
           }}
         >
-          コマンドを足す
+          コマンドを追加
         </Button>
         <span className="text-fs-label text-ink-soft">{`コマンドは ${MAX_COMMANDS} 個までです。zuke run --dry-run は、コマンドを実行しません。`}</span>
       </div>

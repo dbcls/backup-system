@@ -27,7 +27,7 @@ test("an administrator registers a destination, changes it, closes it to new pol
 
   await page.goto("/")
   await page.getByRole("navigation", { name: "メイン" }).getByRole("link", { name: "保存先" }).click()
-  await page.getByRole("link", { name: "保存先を登録する" }).click()
+  await page.getByRole("link", { name: "保存先を登録" }).click()
 
   // The fields of the place follow the type that is chosen.
   await expect(page.getByLabel("endpoint")).toBeVisible()
@@ -40,7 +40,7 @@ test("an administrator registers a destination, changes it, closes it to new pol
   await page.getByLabel("容量 (TiB)").fill("2")
   await page.getByLabel("保存の単価 (円/TiB/月)").fill("120")
   await page.getByLabel("担当者に表示する説明").fill("鍵は、管理者に依頼してください。\n2 行目の説明です。")
-  await page.getByRole("button", { name: "登録する" }).click()
+  await page.getByRole("button", { name: "登録", exact: true }).click()
 
   // The screen of the destination shows what the configuration files will have.
   await page.waitForURL("**/destinations/e2e-remote")
@@ -52,7 +52,7 @@ test("an administrator registers a destination, changes it, closes it to new pol
   await expect(page.getByText("2 行目の説明です。")).toBeVisible()
 
   // The name and the type are not boxes of the form that changes the destination.
-  await page.getByRole("link", { name: "保存先を変える" }).click()
+  await page.getByRole("link", { name: "編集", exact: true }).click()
   await page.waitForURL("**/destinations/e2e-remote/edit")
   await expect(page.getByLabel("名前", { exact: true })).toHaveCount(0)
   await expect(page.getByRole("radio", { name: /S3 互換/ })).toHaveCount(0)
@@ -63,34 +63,34 @@ test("an administrator registers a destination, changes it, closes it to new pol
   // A refused value is said at its box, and what was typed stays.
   await page.getByLabel("表示の名前").fill("e2e の保存先 (変更後)")
   await page.getByLabel("path").fill("relative/path")
-  await page.getByRole("button", { name: "変える" }).click()
+  await page.getByRole("button", { name: "保存", exact: true }).click()
   await expect(page.getByLabel("path")).toHaveAttribute("aria-invalid", "true")
   await expect(page.getByText("path は、「/」で始め、英数字と「.」「_」「-」を、「/」で区切って入力してください。")).toBeVisible()
   await expect(page.getByLabel("表示の名前")).toHaveValue("e2e の保存先 (変更後)")
 
   await page.getByLabel("path").fill("/path/to/e2e")
-  await page.getByRole("button", { name: "変える" }).click()
+  await page.getByRole("button", { name: "保存", exact: true }).click()
   await page.waitForURL("**/destinations/e2e-remote")
   await expect(page.getByRole("heading", { name: "e2e の保存先 (変更後)" })).toBeVisible()
 
   // Closed to new policies, the destination stays in the list and says so.
-  await page.getByRole("button", { name: "新しく選べなくする" }).click()
+  await page.getByRole("button", { name: "新規の選択を停止" }).click()
   await expect(page.getByRole("status")).toContainText("新しく選べない保存先にしました。")
   await page.goto("/destinations")
   const row = page.getByRole("table", { name: "保存先の一覧" }).getByRole("row").filter({ hasText: "e2e-remote" })
   await expect(row).toContainText("新しく選べない")
   await expect(row).toContainText("remote")
   await row.getByRole("link", { name: "e2e の保存先 (変更後)" }).click()
-  await page.getByRole("button", { name: "選べるように戻す" }).click()
+  await page.getByRole("button", { name: "新規の選択を再開" }).click()
   await expect(page.getByRole("status")).toContainText("選べる保存先に戻しました。")
 
   // No run names it, so it can be deleted. Leaving the dialog deletes nothing.
-  await page.getByRole("button", { name: "保存先を削除する" }).click()
+  await page.getByRole("button", { name: "保存先を削除" }).click()
   const dialog = page.getByRole("dialog", { name: "e2e の保存先 (変更後) を削除しますか" })
-  await dialog.getByRole("button", { name: "やめる" }).click()
+  await dialog.getByRole("button", { name: "キャンセル" }).click()
   await expect(dialog).toBeHidden()
-  await page.getByRole("button", { name: "保存先を削除する" }).click()
-  await dialog.getByRole("button", { name: "削除する" }).click()
+  await page.getByRole("button", { name: "保存先を削除" }).click()
+  await dialog.getByRole("button", { name: "削除", exact: true }).click()
   await page.waitForURL("**/destinations")
   await expect(page.getByText("e2e-remote")).toHaveCount(0)
 
@@ -130,14 +130,14 @@ test("the form of a destination has the fields of the chosen type, and the price
   await page.getByLabel("名前", { exact: true }).fill("e2e.data")
   await page.getByLabel("表示の名前").fill("e2e の mount")
   await page.getByLabel("path").fill("/mnt/e2e")
-  await page.getByRole("button", { name: "登録する" }).click()
+  await page.getByRole("button", { name: "登録", exact: true }).click()
   await expect(page.getByLabel("名前", { exact: true })).toHaveAttribute("aria-invalid", "true")
   await expect(page.getByText("「new」と、「.data」で終わる名前は、使えません。")).toBeVisible()
   await expect(page.getByLabel("path")).toHaveValue("/mnt/e2e")
   await expect(page.getByRole("radio", { name: /ホストに mount されたパス/ })).toBeChecked()
 
   await page.getByLabel("名前", { exact: true }).fill("e2e-mount")
-  await page.getByRole("button", { name: "登録する" }).click()
+  await page.getByRole("button", { name: "登録", exact: true }).click()
   await page.waitForURL("**/destinations/e2e-mount")
   await expect(page.getByText("ホストに mount されたパス (local)")).toBeVisible()
   await expect(page.getByText("/mnt/e2e/<サービスの id>/")).toBeVisible()
@@ -150,7 +150,7 @@ test("the form of a destination has the fields of the chosen type, and the price
   await page.getByLabel("名前", { exact: true }).fill("e2e-mount")
   await page.getByLabel("表示の名前").fill("同じ名前")
   await page.getByLabel("path").fill("/mnt/other")
-  await page.getByRole("button", { name: "登録する" }).click()
+  await page.getByRole("button", { name: "登録", exact: true }).click()
   await expect(page.getByText("その名前の保存先は、すでにあります。")).toBeVisible()
 
   await context.close()
@@ -197,15 +197,15 @@ test("an owner sees the destinations and what their own services hold there, and
   await expect(usage.getByRole("row").nth(2)).toContainText("他のサービス")
   await expect(usage.getByRole("row").nth(2)).toContainText("4.00 TiB")
   await expect(pageA.getByText("e2e の B のサービス")).toHaveCount(0)
-  await expect(pageA.getByRole("link", { name: "保存先を変える" })).toHaveCount(0)
-  await expect(pageA.getByRole("button", { name: "新しく選べなくする" })).toHaveCount(0)
+  await expect(pageA.getByRole("link", { name: "編集", exact: true })).toHaveCount(0)
+  await expect(pageA.getByRole("button", { name: "新規の選択を停止" })).toHaveCount(0)
 
   // The list has no way to register, and does not say how many services use a destination.
   await pageA.goto("/destinations")
   const list = pageA.getByRole("table", { name: "保存先の一覧" })
   await expect(list.getByRole("row").filter({ hasText: "e2e-shared" })).toContainText("300 円/TiB/月")
   await expect(list.getByRole("columnheader", { name: "サービス" })).toHaveCount(0)
-  await expect(pageA.getByRole("link", { name: "保存先を登録する" })).toHaveCount(0)
+  await expect(pageA.getByRole("link", { name: "保存先を登録" })).toHaveCount(0)
   expect((await pageA.goto("/destinations/new"))?.status()).toBe(403)
   expect((await pageA.goto("/destinations/e2e-shared/edit"))?.status()).toBe(403)
   expect((await pageA.goto("/admins/notifications"))?.status()).toBe(403)
@@ -222,7 +222,7 @@ test("an owner sees the destinations and what their own services hold there, and
   await expect(all.getByRole("row").nth(1)).toContainText("e2e の B のサービス")
   await expect(all.getByRole("row").nth(2)).toContainText("e2e の A のサービス")
   // A run names the destination, so it cannot be deleted.
-  await expect(admin.getByRole("button", { name: "保存先を削除する" })).toBeDisabled()
+  await expect(admin.getByRole("button", { name: "保存先を削除" })).toBeDisabled()
 
   // The name of a service in the list leads to the screen of the service.
   await all.getByRole("link", { name: "e2e の A のサービス" }).click()
@@ -246,21 +246,21 @@ test("an administrator registers a notification target and deletes it", async ({
   // Only a Slack webhook is taken.
   await page.getByLabel("表示の名前").fill("e2e の channel")
   await page.getByLabel("Slack の Webhook の URL").fill("https://example.jp/services/T/B/x")
-  await page.getByRole("button", { name: "登録する" }).click()
+  await page.getByRole("button", { name: "登録", exact: true }).click()
   await expect(page.getByLabel("Slack の Webhook の URL")).toHaveAttribute("aria-invalid", "true")
   // The database of the running server can have other targets: only the one of this test is looked for.
   await expect(page.getByRole("cell", { name: "e2e の channel" })).toHaveCount(0)
 
   await page.getByLabel("Slack の Webhook の URL").fill(url)
-  await page.getByRole("button", { name: "登録する" }).click()
+  await page.getByRole("button", { name: "登録", exact: true }).click()
   await expect(page.getByRole("status")).toContainText("e2e の channel を登録しました。")
   const row = page.getByRole("table", { name: "通知先" }).getByRole("row").filter({ hasText: "e2e の channel" })
   await expect(row).toContainText(url)
   // The form is empty again for the next one.
   await expect(page.getByLabel("表示の名前")).toHaveValue("")
 
-  await row.getByRole("button", { name: "削除する" }).click()
-  await page.getByRole("dialog", { name: "e2e の channel を削除しますか" }).getByRole("button", { name: "削除する" }).click()
+  await row.getByRole("button", { name: "削除", exact: true }).click()
+  await page.getByRole("dialog", { name: "e2e の channel を削除しますか" }).getByRole("button", { name: "削除", exact: true }).click()
   await expect(page.getByRole("status")).toContainText("通知先を削除しました。")
   await expect(page.getByText(url)).toHaveCount(0)
 

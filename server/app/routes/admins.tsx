@@ -83,7 +83,7 @@ async function adminsAnswer(request: Request): Promise<AdminsAnswer> {
 
 const SAID = {
   invited: "招待リンクを作りました。",
-  cancelled: "招待リンクを取り消しました。",
+  cancelled: "招待リンクを削除しました。",
   revoked: "管理者から外しました。",
   absent: "この人は、すでに管理者ではありません。",
   gone: "この招待リンクは、すでに使われたか、取り消されています。",
@@ -133,6 +133,7 @@ export default function Admins({ loaderData, actionData }: Route.ComponentProps)
                   <Td align="right">
                     <ConfirmButton
                       label="外す"
+                      icon="user-minus"
                       kind="quiet"
                       size="xs"
                       title={`${admin.name} を管理者から外しますか`}
@@ -155,7 +156,7 @@ export default function Admins({ loaderData, actionData }: Route.ComponentProps)
           <Lead>招待リンクを開いてログインした人が、管理者になります。1 回だけ使え、7 日で期限が切れます。</Lead>
         </div>
         <Form method="post" className="mt-4">
-          <Button name="intent" value="create-invitation" icon="plus">招待リンクを作る</Button>
+          <Button name="intent" value="create-invitation" icon="plus">招待リンクを作成</Button>
         </Form>
         {actionData?.status === "ok" && actionData.done === "invited" && (
           <div className="mt-4 flex flex-col gap-2">
@@ -184,14 +185,15 @@ export default function Admins({ loaderData, actionData }: Route.ComponentProps)
                         <Td nowrap><Instant iso={one.expiresAt} /></Td>
                         <Td align="right">
                           <ConfirmButton
-                            label="取り消す"
+                            label="削除"
+                            icon="trash"
                             kind="quiet"
                             size="xs"
-                            title="この招待リンクを取り消しますか"
-                            confirm="取り消す"
+                            title="この招待リンクを削除しますか"
+                            confirm="削除"
                             fields={{ intent: "cancel-invitation", invitationId: one.id }}
                           >
-                            取り消したリンクを開いても、管理者になりません。
+                            削除したリンクを開いても、管理者になりません。
                           </ConfirmButton>
                         </Td>
                       </Tr>

@@ -114,7 +114,7 @@ const choice = (page: Page, path: string): Locator => page.getByLabel(`${path} �
 const field = (page: Page, label: string): Locator => page.getByLabel(label, { exact: true })
 /** The names of the policies, in the order of the rows. Each is labelled with the number of its row. */
 const policyNames = (page: Page): Locator => page.getByLabel(/^ポリシーの名前 \(\d+ 行目\)$/)
-const saveButton = (page: Page): Locator => page.getByRole("button", { name: "保存する", exact: true })
+const saveButton = (page: Page): Locator => page.getByRole("button", { name: "保存", exact: true })
 const opener = (page: Page, path: string): Locator => page.getByRole("button", { name: `${path} を開く`, exact: true })
 const closer = (page: Page, path: string): Locator => page.getByRole("button", { name: `${path} を閉じる`, exact: true })
 
@@ -152,7 +152,7 @@ test("a service with no scan result says so and links to the setup screen, with 
   await expect(link).toHaveAttribute("href", `/services/${id}/setup`)
   await expect(saveButton(page)).toHaveCount(0)
   await expect(page.locator("ul[aria-label$=' の directory']")).toHaveCount(0)
-  await expect(page.getByRole("button", { name: "ポリシーを足す" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "ポリシーを追加" })).toHaveCount(0)
 })
 
 test("the tree is in name order, opens a directory at a time, pages by 100 and does not read a branch twice", async ({ browser, baseURL }) => {
@@ -176,9 +176,9 @@ test("the tree is in name order, opens a directory at a time, pages by 100 and d
   const under = page.locator("select[aria-label^='/data/e2e/big/']")
   await expect(under).toHaveCount(100)
   await expect(page.getByText("直下の directory 120 個のうち、100 個を表示しています。残りの 20 個は、合計 20.0 GiB です。")).toBeVisible()
-  await page.getByRole("button", { name: "さらに 100 個を表示する" }).click()
+  await page.getByRole("button", { name: "さらに 100 個を表示" }).click()
   await expect(under).toHaveCount(120)
-  await expect(page.getByRole("button", { name: "さらに 100 個を表示する" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "さらに 100 個を表示" })).toHaveCount(0)
   await expect(page.getByText("残りの")).toHaveCount(0)
 
   const before = asked.length
@@ -201,7 +201,7 @@ test("a saved choice on the second page of a directory is shown when the screen 
   const { page, id } = await planPage(browser, baseURL, tree())
   await field(page, "daily の保存先").selectOption("e2e-one")
   await opener(page, "/data/e2e/big").click()
-  await page.getByRole("button", { name: "さらに 100 個を表示する" }).click()
+  await page.getByRole("button", { name: "さらに 100 個を表示" }).click()
   await choose(page, "/data/e2e/big/d110", "daily")
   await save(page, id)
 
@@ -210,7 +210,7 @@ test("a saved choice on the second page of a directory is shown when the screen 
   await expect(under).toHaveCount(101)
   await expect(choice(page, "/data/e2e/big/d110").locator("option:checked")).toContainText("daily")
   await expect(page.getByText("残りの 19 個は、合計 19.0 GiB です。")).toBeVisible()
-  await page.getByRole("button", { name: "さらに 100 個を表示する" }).click()
+  await page.getByRole("button", { name: "さらに 100 個を表示" }).click()
   await expect(under).toHaveCount(120)
 })
 
@@ -321,9 +321,9 @@ test("a save from a screen opened before another owner saved is refused, also th
   await seedDestinations()
   const { page: a, id } = await planPage(browser, baseURL, tree())
   await tab(a, "設定").click()
-  await a.getByLabel("足す人の DDBJ account の名前").fill(OWNER_B.accountName)
-  await a.getByRole("button", { name: "担当者に足す" }).click()
-  await expect(a.getByRole("status")).toContainText("担当者に足しました")
+  await a.getByLabel("追加する人の DDBJ account").fill(OWNER_B.accountName)
+  await a.getByRole("button", { name: "担当者を追加" }).click()
+  await expect(a.getByRole("status")).toContainText("担当者に追加しました")
   const b = await signedIn(browser, OWNER_B, baseURL)
   await b.goto("/")
   await openPlan(b, id)
@@ -359,7 +359,7 @@ test("a closed destination is offered only to the policy that was saved with it,
   await expect(field(page, "daily の保存先")).toHaveValue("e2e-one")
   await expect(field(page, "daily の保存先").locator("option:checked")).toHaveText("e2e の保存先 1 (新しく選べない)")
   await expect(field(page, "weekly の保存先").locator("option[value='e2e-one']")).toHaveCount(0)
-  await page.getByRole("button", { name: "ポリシーを足す" }).click()
+  await page.getByRole("button", { name: "ポリシーを追加" }).click()
   await expect(field(page, "policy の保存先")).toBeVisible()
   await expect(field(page, "policy の保存先").locator("option[value='e2e-one']")).toHaveCount(0)
   // The policy keeps it, and the plan with it can still be saved.
@@ -368,9 +368,9 @@ test("a closed destination is offered only to the policy that was saved with it,
 })
 
 async function removeScan(page: Page, host: string, root: string): Promise<void> {
-  await page.getByRole("table", { name: "届いた scan の結果" }).getByRole("row").filter({ hasText: root }).getByRole("button", { name: "消す" }).click()
-  await page.getByRole("dialog", { name: `${host} の ${root} の scan の結果を消しますか` }).getByRole("button", { name: "消す" }).click()
-  await expect(page.getByRole("status")).toContainText("scan の結果を消しました。")
+  await page.getByRole("table", { name: "届いた scan の結果" }).getByRole("row").filter({ hasText: root }).getByRole("button", { name: "削除", exact: true }).click()
+  await page.getByRole("dialog", { name: `${host} の ${root} の scan の結果を削除しますか` }).getByRole("button", { name: "削除", exact: true }).click()
+  await expect(page.getByRole("status")).toContainText("scan の結果を削除しました。")
 }
 
 test("removing the scan result of a saved plan lists its choices as unknown directories and keeps unsaved changes", async ({ browser, baseURL }) => {
@@ -392,7 +392,7 @@ test("removing the scan result of a saved plan lists its choices as unknown dire
   await expect(page.getByText("保存していない変更があります")).toBeVisible()
 
   const row = page.getByRole("listitem").filter({ has: choice(page, "/data/e2e/beta") })
-  await row.getByRole("button", { name: "選択を外す" }).click()
+  await row.getByRole("button", { name: "選択を解除" }).click()
   await expect(choice(page, "/data/e2e/beta")).toHaveCount(0)
   await expect(choice(page, "/data/e2e/alpha")).toBeVisible()
   // The choice of a directory that no result has any more is kept by a save.
@@ -492,7 +492,7 @@ async function pickFile(page: Page, content: Buffer): Promise<void> {
 /** The message of the form. The blocks of commands on the screen have live regions of their own, which are empty. */
 const sent = (page: Page): Locator => page.getByRole("status").filter({ hasText: "保存" })
 
-const sendButton = (page: Page): Locator => page.getByRole("button", { name: "送る", exact: true })
+const sendButton = (page: Page): Locator => page.getByRole("button", { name: "送信", exact: true })
 
 test("a scan result file sent from the setup screen is listed, and sending it again is no error", async ({ browser, baseURL }) => {
   const { page, id } = await setupPage(browser, baseURL)
@@ -565,8 +565,8 @@ test("the screen of the policies and the setup screen run under their Content-Se
   await expect(estimateOf(page, "e2e の保存先 1").getByRole("img")).toBeVisible()
   await expect(page.locator("select[aria-label^='/data/e2e/big/']")).toHaveCount(100)
   // The dialog of a removal is drawn too.
-  await page.getByRole("table", { name: "届いた scan の結果" }).getByRole("button", { name: "消す" }).click()
-  await page.getByRole("dialog").getByRole("button", { name: "やめる" }).click()
+  await page.getByRole("table", { name: "届いた scan の結果" }).getByRole("button", { name: "削除", exact: true }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "キャンセル" }).click()
   await expect(page.locator("[style]")).toHaveCount(0)
 
   await page.goto(`/services/${id}/setup`)
@@ -609,7 +609,7 @@ const whenOf = (page: Page, n: number): Locator => commandRow(page, n).getByLabe
 const cwdOf = (page: Page, n: number): Locator => commandRow(page, n).getByLabel("実行する directory", { exact: true })
 const timeoutOf = (page: Page, n: number): Locator => commandRow(page, n).getByLabel("待つ時間の上限", { exact: true })
 const envOf = (page: Page, n: number): Locator => commandRow(page, n).getByLabel("環境変数", { exact: true })
-const addCommand = (page: Page): Locator => page.getByRole("button", { name: "コマンドを足す", exact: true })
+const addCommand = (page: Page): Locator => page.getByRole("button", { name: "コマンドを追加", exact: true })
 const up = (page: Page, n: number): Locator => page.getByRole("button", { name: `上へ (${n} 行目のコマンド)`, exact: true })
 const down = (page: Page, n: number): Locator => page.getByRole("button", { name: `下へ (${n} 行目のコマンド)`, exact: true })
 /** The reasons that the card of the save button lists. */
@@ -754,7 +754,7 @@ test("a command moves behind the commands for every policy when a policy is chos
   await whenOf(page, 3).selectOption({ label: "weekly" })
   expect(await lines()).toStrictEqual(["second", "fourth", "third", "first"])
 
-  await page.getByRole("button", { name: "消す (2 行目のコマンド)", exact: true }).click()
+  await page.getByRole("button", { name: "削除 (2 行目のコマンド)", exact: true }).click()
   expect(await lines()).toStrictEqual(["second", "third", "first"])
 })
 
@@ -922,7 +922,7 @@ test("a saved plan with commands and detailed settings is written in the file of
   await expect(page.getByRole("region", { name: "e2e-host で確かめるコマンドと、初回の実行のコマンド", exact: true }))
     .toHaveText("zuke run --config <zuke.json の path> --policy daily --dry-run\nzuke run --config <zuke.json の path> --policy daily", { useInnerText: true })
   await expect(hostGroup(page, "e2e-host").getByRole("table", { name: "e2e-host に、保存先ごとに用意するもの" })).toContainText(`/mnt/e2e/${id}`)
-  await expect(hostGroup(page, "e2e-host").getByRole("link", { name: "zuke.json をダウンロードする" }).first())
+  await expect(hostGroup(page, "e2e-host").getByRole("link", { name: "zuke.json をダウンロード" }).first())
     .toHaveAttribute("href", `/services/${id}/zuke.json?host=e2e-host`)
 
   await openPlan(page, id)
@@ -1038,7 +1038,7 @@ test("removing a policy removes its commands, and the plan can still be saved", 
   await openPlan(page, id)
   await expect(commandRows(page)).toHaveCount(3)
 
-  await page.getByRole("button", { name: "消す (2 行目のポリシー)", exact: true }).click()
+  await page.getByRole("button", { name: "削除 (2 行目のポリシー)", exact: true }).click()
   await expect(commandRows(page)).toHaveCount(2)
   await expect(lineOf(page, 1)).toHaveValue("echo everywhere")
   await expect(lineOf(page, 2)).toHaveValue("echo of-daily")
@@ -1160,10 +1160,10 @@ test("a row with a refused value that the owner tried to close stays open when t
 
 test("a new policy starts closed also after an added policy with an open row was removed", async ({ browser, baseURL }) => {
   const { page } = await planPage(browser, baseURL, tree())
-  await page.getByRole("button", { name: "ポリシーを足す" }).click()
+  await page.getByRole("button", { name: "ポリシーを追加" }).click()
   await detailButton(page, 4).click()
-  await page.getByRole("button", { name: "消す (4 行目のポリシー)", exact: true }).click()
-  await page.getByRole("button", { name: "ポリシーを足す" }).click()
+  await page.getByRole("button", { name: "削除 (4 行目のポリシー)", exact: true }).click()
+  await page.getByRole("button", { name: "ポリシーを追加" }).click()
 
   await expect(detailButton(page, 4)).toHaveAttribute("aria-expanded", "false")
 })
@@ -1199,9 +1199,9 @@ test("a save from a screen that read again after another owner saved is refused"
   const other = scanLines("e2e-host", "/data/other", [{ path: "x", size: GIB }], GIB)
   const { page: a, id } = await planPage(browser, baseURL, tree(), other)
   await tab(a, "設定").click()
-  await a.getByLabel("足す人の DDBJ account の名前").fill(OWNER_B.accountName)
-  await a.getByRole("button", { name: "担当者に足す" }).click()
-  await expect(a.getByRole("status")).toContainText("担当者に足しました")
+  await a.getByLabel("追加する人の DDBJ account").fill(OWNER_B.accountName)
+  await a.getByRole("button", { name: "担当者を追加" }).click()
+  await expect(a.getByRole("status")).toContainText("担当者に追加しました")
   await openPlan(a, id)
   await field(a, "daily の残す snapshot の数").fill("11")
   await save(a, id)

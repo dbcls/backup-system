@@ -170,8 +170,8 @@ interface ChoiceProps {
 /** One answer of a `ChoiceGroup`. The whole row is the target, and the chosen row is tinted. */
 export function Choice({ name, value, label, sub, defaultChecked, checked, onChoose }: ChoiceProps) {
   return (
-    <label className="flex cursor-pointer items-start gap-2.5 rounded-button border border-border-soft bg-surface px-3 py-2 text-fs-body-sm leading-snug text-ink has-[:checked]:border-brand-light has-[:checked]:bg-brand-soft">
-      <input type="radio" name={name} value={value} defaultChecked={defaultChecked} checked={checked} onChange={onChoose} className="mt-[0.2em] shrink-0 accent-brand" />
+    <label className="flex cursor-pointer items-center gap-3 rounded-button border border-border-soft bg-surface px-3 py-2.5 text-fs-body-sm leading-snug text-ink transition-colors hover:bg-brand-soft has-[:checked]:border-brand-light has-[:checked]:bg-brand-soft">
+      <input type="radio" name={name} value={value} defaultChecked={defaultChecked} checked={checked} onChange={onChoose} className="size-4 shrink-0 cursor-pointer accent-brand" />
       <span className="min-w-0">
         <span className="font-semibold">{label}</span>
         {sub !== undefined && <span className="mt-0.5 block text-fs-label text-ink-mid">{sub}</span>}

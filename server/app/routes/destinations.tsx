@@ -58,7 +58,7 @@ export default function Destinations({ loaderData }: Route.ComponentProps) {
       <Card>
         <div className="flex items-start justify-between gap-6">
           <PageHeading>保存先</PageHeading>
-          {isAdmin && <ButtonLink to="/destinations/new" kind="primary" icon="plus">保存先を登録する</ButtonLink>}
+          {isAdmin && <ButtonLink to="/destinations/new" kind="primary" icon="plus">保存先を登録</ButtonLink>}
         </div>
         <div className="mt-3">
           <Lead>管理者が登録した保存先です。担当者は、ポリシーの調整で、この一覧から保存先を選びます。使用量は、全てのサービスの合計です。</Lead>

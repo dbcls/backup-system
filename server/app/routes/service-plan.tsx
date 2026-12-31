@@ -272,7 +272,7 @@ function Workspace({ screen, plan, read, revision, dispatch, fetched, setFetched
             <input type="hidden" name="intent" value="save" />
             <input type="hidden" name="revision" value={revision} />
             <input type="hidden" name="plan" value={JSON.stringify(plan)} />
-            <Button kind="primary" size="md" disabled={problems.length > 0}>保存する</Button>
+            <Button kind="primary" size="md" icon="save" disabled={problems.length > 0}>保存</Button>
             <span className="text-fs-body-sm text-ink-soft">
               {screen.saved === null
                 ? "まだ保存していません。"
@@ -323,7 +323,7 @@ export default function ServicePlan({ loaderData, actionData }: Route.ComponentP
   return (
     <>
       {actionData?.kind === "refused" && <Callout tone="critical" role="alert">{actionData.message}</Callout>}
-      {actionData?.kind === "scan-removed" && <Callout tone="ok" role="status">scan の結果を消しました。</Callout>}
+      {actionData?.kind === "scan-removed" && <Callout tone="ok" role="status">scan の結果を削除しました。</Callout>}
 
       <Card>
         <SectionHeading>scan の結果</SectionHeading>
@@ -382,14 +382,15 @@ export default function ServicePlan({ loaderData, actionData }: Route.ComponentP
                           <Td align="right">{formatSize(one.size)}</Td>
                           <Td align="right">
                             <ConfirmButton
-                              label="消す"
+                              label="削除"
+                              icon="trash"
                               kind="quiet"
                               size="xs"
-                              title={`${one.host} の ${one.root} の scan の結果を消しますか`}
-                              confirm="消す"
+                              title={`${one.host} の ${one.root} の scan の結果を削除しますか`}
+                              confirm="削除"
                               fields={{ intent: "delete-scan", scanId: one.id }}
                             >
-                              消すと、この scan の結果の directory は、一覧と見積もりから無くなります。directory に選んだポリシーは消えず、「scan の結果に無い directory」に並びます。ホストのデータは変わりません。
+                              削除すると、この scan の結果の directory は、一覧と見積もりから無くなります。directory に選んだポリシーは消えず、「scan の結果に無い directory」に並びます。ホストのデータは変わりません。
                             </ConfirmButton>
                           </Td>
                         </Tr>

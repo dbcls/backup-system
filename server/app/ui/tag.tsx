@@ -6,7 +6,7 @@ import { cn } from "./cn"
 export function Tag({ children }: { children: ReactNode }) {
   return (
     <span className="inline-flex h-5 items-center rounded-tag border border-border-soft bg-surface-subtle px-1.5 text-fs-micro leading-none font-semibold whitespace-nowrap text-ink-mid">
-      {children}
+      <span className="text-trim-cap">{children}</span>
     </span>
   )
 }
@@ -55,7 +55,7 @@ export function StatusTag({ tone, mark, children }: StatusTagProps) {
   return (
     <span className={cn("inline-flex h-5.5 items-center gap-1 rounded-tag border px-2 text-fs-label leading-none font-semibold whitespace-nowrap", TONE[tone])}>
       <svg viewBox="0 0 12 12" aria-hidden="true" className="inline-block size-[0.9em] shrink-0">{MARKS[mark]}</svg>
-      {children}
+      <span className="text-trim-cap">{children}</span>
     </span>
   )
 }

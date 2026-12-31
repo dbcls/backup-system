@@ -22,6 +22,7 @@ import {
   ExternalLink,
   Fact,
   Facts,
+  IconButton,
   Instant,
   Lead,
   LineChart,
@@ -203,28 +204,30 @@ export default function Design() {
         </div>
       </Part>
 
-      <Part title="ボタン" lead="画面の主の操作は primary を 1 つだけ置きます。消す操作は danger、表の行ごとの操作は quiet です。">
+      <Part title="ボタン" lead="画面の主の操作は primary を 1 つだけ置きます。取り消せない操作は danger、表の行ごとの操作は quiet です。全てのボタンに icon を付け、文に「する」を付けません。">
         <Sample name="kind (sm)">
-          <Button type="button" kind="primary">登録する</Button>
-          <Button type="button">名前を変える</Button>
-          <Button type="button" kind="danger">token を発行し直す</Button>
-          <Button type="button" kind="quiet">外す</Button>
-          <Button type="button" disabled>使えない</Button>
+          <Button type="button" kind="primary" icon="plus">登録</Button>
+          <Button type="button" icon="pencil">名前を変更</Button>
+          <Button type="button" kind="danger" icon="rotate">token を再発行</Button>
+          <Button type="button" kind="quiet" icon="user-minus">外す</Button>
+          <Button type="button" icon="save" disabled>使えない</Button>
         </Sample>
         <Sample name="size: xs (表の行) / sm (Card の中) / md (form。入力欄と同じ高さ)">
-          <Button type="button" size="xs" kind="quiet">外す</Button>
-          <Button type="button" size="sm">招待リンクを作る</Button>
-          <Button type="button" size="md" kind="primary">登録する</Button>
+          <Button type="button" size="xs" kind="quiet" icon="user-minus">外す</Button>
+          <Button type="button" size="sm" icon="plus">招待リンクを作成</Button>
+          <Button type="button" size="md" kind="primary" icon="plus">登録</Button>
         </Sample>
-        <Sample name="icon 付き、リンクのボタン">
-          <ButtonLink to="/_design" kind="primary" icon="plus">サービスを登録する</ButtonLink>
-          <DownloadButton href="/_design" download="zuke.json">zuke.json をダウンロードする</DownloadButton>
+        <Sample name="リンクのボタン、icon だけのボタン">
+          <ButtonLink to="/_design" kind="primary" icon="plus">サービスを登録</ButtonLink>
+          <DownloadButton href="/_design" download="zuke.json">zuke.json をダウンロード</DownloadButton>
+          <IconButton type="button" icon="arrow-up" label="上へ" />
+          <IconButton type="button" icon="arrow-down" label="下へ" disabled />
         </Sample>
         <Sample name="確認してから行う操作 (押すと、画面の中に確認が出る)">
-          <ConfirmButton label="token を発行し直す" title="token を発行し直しますか" confirm="発行し直す" fields={{}}>
+          <ConfirmButton label="token を再発行" icon="rotate" title="token を再発行しますか" confirm="再発行" fields={{}}>
             今の token を書いた実行の設定からは、結果を送れなくなります。この見本では、何も変わりません。
           </ConfirmButton>
-          <ConfirmButton label="外す" kind="quiet" size="xs" title="watanabe を担当者から外しますか" confirm="外す" fields={{}}>
+          <ConfirmButton label="外す" icon="user-minus" kind="quiet" size="xs" title="watanabe を担当者から外しますか" confirm="外す" fields={{}}>
             外された人は、このサービスを見られなくなります。この見本では、何も変わりません。
           </ConfirmButton>
         </Sample>
@@ -246,7 +249,7 @@ export default function Design() {
       </Part>
 
       <Part title="操作の結果と注意書き" lead="操作の結果は、画面の上に 1 つ表示します。入力の誤りは、入力欄の下に表示します。">
-        <Callout tone="ok" role="status">token を発行し直しました。ホストの実行の設定を置き換えてください。</Callout>
+        <Callout tone="ok" role="status">token を再発行しました。ホストの実行の設定を置き換えてください。</Callout>
         <Callout tone="critical" role="alert">ログインしたことのある担当者が他にいないので、外せません。</Callout>
         <Callout tone="warn">読めなかった directory とファイルが 12 個あり、大きさは実際より小さいことがあります。</Callout>
         <Callout>
@@ -262,8 +265,8 @@ export default function Design() {
             <TextField label="名前" name="sample-label" hint="100 文字までの 1 行で入力します。" defaultValue="humandbs-production" />
             <TextField label="名前 (断られたとき)" name="sample-error" defaultValue="" error="名前は、1 文字から 100 文字までで、改行を含めずに入力してください。" />
             <div className="flex items-start gap-2">
-              <TextField label="足す人の DDBJ account の名前" name="sample-account" mono width="short" placeholder="ddbj-account" />
-              <div className="pt-[1.6rem]"><Button type="button" size="md">担当者に足す</Button></div>
+              <TextField label="追加する人の DDBJ account" name="sample-account" mono width="short" placeholder="ddbj-account" />
+              <div className="pt-[1.6rem]"><Button type="button" size="md" icon="user-plus">担当者を追加</Button></div>
             </div>
           </div>
           <div className="flex flex-col gap-5">
@@ -414,7 +417,7 @@ export default function Design() {
               <Td nowrap><Mono>a014</Mono></Td>
               <Td><RunStatusTag status="success" /></Td>
               <Td align="right">{formatSize(24_159_191_040)}</Td>
-              <Td align="right"><Button type="button" size="xs" kind="quiet">外す</Button></Td>
+              <Td align="right"><Button type="button" size="xs" kind="quiet" icon="user-minus">外す</Button></Td>
             </Tr>
             <Tr>
               <Td nowrap><Instant iso="2026-12-21T19:00:00Z" /></Td>
@@ -424,7 +427,7 @@ export default function Design() {
                 <span className="mt-1 block text-fs-label break-all text-ink-soft">put current/db/dump.sql.gz: connection reset by peer</span>
               </Td>
               <Td align="right"><Dash /></Td>
-              <Td align="right"><Button type="button" size="xs" kind="quiet">外す</Button></Td>
+              <Td align="right"><Button type="button" size="xs" kind="quiet" icon="user-minus">外す</Button></Td>
             </Tr>
           </tbody>
         </Table>

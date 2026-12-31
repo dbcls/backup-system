@@ -53,16 +53,19 @@ export function Tr({ children }: { children: ReactNode }) {
 interface TdProps extends CellProps {
   /** The cell keeps its text on one line. */
   nowrap?: boolean
+  /** The cell sits in the middle of its row: for a row of one line that has boxes and buttons, which are not equally tall. */
+  middle?: boolean
   /** How many columns the cell is as wide as: a row that shows more of the row above it has one cell. */
   span?: number
 }
 
-export function Td({ children, align = "left", nowrap = false, span }: TdProps) {
+export function Td({ children, align = "left", nowrap = false, middle = false, span }: TdProps) {
   return (
     <td
       colSpan={span}
       className={cn(
-        "border-b border-brand-soft px-3 py-2 align-top first:pl-0 last:pr-0 group-last:border-b-0",
+        "border-b border-brand-soft px-3 py-2 first:pl-0 last:pr-0 group-last:border-b-0",
+        middle ? "align-middle" : "align-top",
         align === "right" && "text-right tabular-nums",
         (nowrap || align === "right") && "whitespace-nowrap",
       )}

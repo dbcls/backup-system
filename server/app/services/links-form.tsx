@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Form } from "react-router"
 
-import { Button, CellInput, EmptyNotice, Icon, Table, Td, Th, Tr } from "~/ui"
+import { Button, CellInput, EmptyNotice, Icon, IconButton, Table, Td, Th, Tr } from "~/ui"
 
 import { type Link, type LinkProblem, MAX_LINK_NAME, MAX_LINK_URL, MAX_LINKS } from "./links"
 
@@ -83,7 +83,7 @@ export function LinksForm({ links, refused }: LinksFormProps) {
               <tbody>
                 {rows.map((row, index) => (
                   <Tr key={row.id}>
-                    <Td>
+                    <Td middle>
                       <CellInput
                         label={`名前 (${index + 1} 行目のリンク)`}
                         name="linkName"
@@ -95,7 +95,7 @@ export function LinksForm({ links, refused }: LinksFormProps) {
                         onChange={(event) => { edit(row.id, { name: event.target.value }) }}
                       />
                     </Td>
-                    <Td>
+                    <Td middle>
                       <CellInput
                         label={`URL (${index + 1} 行目のリンク)`}
                         name="linkUrl"
@@ -111,11 +111,11 @@ export function LinksForm({ links, refused }: LinksFormProps) {
                         onChange={(event) => { edit(row.id, { url: event.target.value }) }}
                       />
                     </Td>
-                    <Td align="right">
-                      <span className="inline-flex gap-1">
-                        <Button type="button" size="xs" kind="quiet" disabled={index === 0} aria-label={`上へ (${index + 1} 行目のリンク)`} onClick={() => { move(index, -1) }}>上へ</Button>
-                        <Button type="button" size="xs" kind="quiet" disabled={index === rows.length - 1} aria-label={`下へ (${index + 1} 行目のリンク)`} onClick={() => { move(index, 1) }}>下へ</Button>
-                        <Button type="button" size="xs" kind="quiet" aria-label={`消す (${index + 1} 行目のリンク)`} onClick={() => { change(rows.filter((one) => one.id !== row.id)) }}>消す</Button>
+                    <Td align="right" middle>
+                      <span className="inline-flex items-center gap-1">
+                        <IconButton type="button" icon="arrow-up" disabled={index === 0} label={`上へ (${index + 1} 行目のリンク)`} onClick={() => { move(index, -1) }} />
+                        <IconButton type="button" icon="arrow-down" disabled={index === rows.length - 1} label={`下へ (${index + 1} 行目のリンク)`} onClick={() => { move(index, 1) }} />
+                        <Button type="button" size="xs" kind="quiet" icon="trash" aria-label={`削除 (${index + 1} 行目のリンク)`} onClick={() => { change(rows.filter((one) => one.id !== row.id)) }}>削除</Button>
                       </span>
                     </Td>
                   </Tr>
@@ -142,8 +142,8 @@ export function LinksForm({ links, refused }: LinksFormProps) {
       )}
 
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" icon="plus" disabled={rows.length >= MAX_LINKS} onClick={add}>リンクを足す</Button>
-        <Button type="submit" kind="primary">関連リンクを保存する</Button>
+        <Button type="button" icon="plus" disabled={rows.length >= MAX_LINKS} onClick={add}>リンクを追加</Button>
+        <Button type="submit" kind="primary" icon="save">保存</Button>
         <span className="text-fs-label text-ink-soft">{`リンクは ${MAX_LINKS} 個までです。保存するまで、概要には表示されません。`}</span>
       </div>
     </Form>

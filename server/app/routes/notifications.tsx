@@ -107,11 +107,12 @@ export default function Notifications({ loaderData, actionData }: Route.Componen
                         <Td nowrap><Instant iso={one.createdAt} /></Td>
                         <Td align="right">
                           <ConfirmButton
-                            label="削除する"
+                            label="削除"
+                            icon="trash"
                             kind="quiet"
                             size="xs"
                             title={`${one.label} を削除しますか`}
-                            confirm="削除する"
+                            confirm="削除"
                             fields={{ intent: "delete", id: one.id }}
                           >
                             削除した通知先には、通知を送らなくなります。
@@ -126,7 +127,7 @@ export default function Notifications({ loaderData, actionData }: Route.Componen
       </Card>
 
       <Card>
-        <SectionHeading>通知先を登録する</SectionHeading>
+        <SectionHeading>通知先を登録</SectionHeading>
         <div className="mt-2">
           <Lead>宛先を変えるときは、通知先を削除して、登録し直します。</Lead>
         </div>
@@ -149,7 +150,7 @@ export default function Notifications({ loaderData, actionData }: Route.Componen
             placeholder="https://hooks.slack.com/services/..."
             error={actionData?.reason === "url" || actionData?.reason === "taken" ? actionData.message : null}
           />
-          <div><Button kind="primary" size="md">登録する</Button></div>
+          <div><Button kind="primary" size="md" icon="plus">登録</Button></div>
         </Form>
       </Card>
     </>

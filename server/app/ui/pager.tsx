@@ -1,9 +1,11 @@
+import type { ReactNode } from "react"
 import { Link } from "react-router"
 
 import { formatNumber } from "~/format"
 
 import { buttonClass } from "./button"
 import { cn } from "./cn"
+import { Icon } from "./icons"
 
 interface PagerProps {
   /** The open page, from 1. */
@@ -29,16 +31,26 @@ export function pageOf(url: URL): number {
 /** Which rows of a list are shown, and the links to the page before and the page after. */
 export function Pager({ page, perPage, total }: PagerProps) {
   const { first, last } = pageRange(page, perPage, total)
-  const step = (to: number, label: string, on: boolean) => on
-    ? <Link to={to === 1 ? "." : `?page=${to}`} className={buttonClass("secondary", "sm")}>{label}</Link>
-    : <span aria-disabled="true" className={cn(buttonClass("secondary", "sm"), "cursor-not-allowed opacity-55")}>{label}</span>
+  const step = (to: number, content: ReactNode, on: boolean) => on
+    ? <Link to={to === 1 ? "." : `?page=${to}`} className={buttonClass("secondary", "sm")}>{content}</Link>
+    : <span aria-disabled="true" className={cn(buttonClass("secondary", "sm"), "cursor-not-allowed opacity-55")}>{content}</span>
 
   return (
     <div className="flex items-center justify-end gap-3 text-fs-label text-ink-soft">
       <span className="font-mono tracking-mono">{`${formatNumber(first)}–${formatNumber(last)} / ${formatNumber(total)}`}</span>
       <span className="flex gap-1">
-        {step(page - 1, "前へ", page > 1)}
-        {step(page + 1, "次へ", last < total)}
+        {step(page - 1, (
+          <>
+            <Icon name="chevron-left" />
+            <span className="text-trim-cap">前へ</span>
+          </>
+        ), page > 1)}
+        {step(page + 1, (
+          <>
+            <span className="text-trim-cap">次へ</span>
+            <Icon name="chevron-right" />
+          </>
+        ), last < total)}
       </span>
     </div>
   )

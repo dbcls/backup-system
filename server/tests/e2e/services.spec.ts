@@ -19,7 +19,7 @@ test.afterAll(async () => {
 
 test("somebody who is not signed in sees the front page and is sent to sign in from a page of a service", async ({ page }) => {
   await page.goto("/")
-  await expect(page.getByRole("link", { name: "DDBJ account でログインする" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "DDBJ account でログイン" })).toBeVisible()
 
   // Keycloak is not followed: the browser of this container does not reach it.
   const response = await page.request.get("/services/new", { maxRedirects: 0 })
@@ -34,13 +34,21 @@ test("an owner registers a service, gets its first configuration file, and adds 
   const page = await context.newPage()
 
   await page.goto("/")
-  await expect(page.getByText("E2E Owner A (e2e-owner-a)")).toBeVisible()
+  // The circle in the header says who is signed in, and Escape closes what it opened.
+  const account = page.getByLabel("アカウント: e2e-owner-a")
+  const signOut = page.getByRole("button", { name: "ログアウト" })
+  await expect(signOut).toBeHidden()
+  await account.click()
+  await expect(page.getByText("E2E Owner A")).toBeVisible()
+  await expect(signOut).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(signOut).toBeHidden()
   await expect(page.getByText("表示できるサービスがありません。")).toBeVisible()
 
   // Registering goes on to the steps that put zuke on a host.
-  await page.getByRole("link", { name: "サービスを登録する" }).click()
-  await page.getByLabel("名前").fill("e2e のサービス")
-  await page.getByRole("button", { name: "登録する" }).click()
+  await page.getByRole("link", { name: "サービスを登録" }).click()
+  await page.getByLabel("サービス名").fill("e2e のサービス")
+  await page.getByRole("button", { name: "登録", exact: true }).click()
 
   await expect(page.getByRole("heading", { name: "e2e のサービス" })).toBeVisible()
   await expect(tab(page, "ホストへの導入")).toHaveAttribute("aria-current", "page")
@@ -52,7 +60,7 @@ test("an owner registers a service, gets its first configuration file, and adds 
 
   // The file to put on a host is the configuration that the screen shows.
   const download = page.waitForEvent("download")
-  await page.getByRole("link", { name: "zuke.json をダウンロードする" }).click()
+  await page.getByRole("link", { name: "zuke.json をダウンロード" }).click()
   const file = await download
   expect(file.suggestedFilename()).toBe("zuke.json")
   const stream = await file.createReadStream()
@@ -62,19 +70,19 @@ test("an owner registers a service, gets its first configuration file, and adds 
 
   // The dialog says what a new token does, and leaving it changes nothing.
   await tab(page, "設定").click()
-  await page.getByRole("button", { name: "token を発行し直す" }).click()
-  const dialog = page.getByRole("dialog", { name: "token を発行し直しますか" })
+  await page.getByRole("button", { name: "token を再発行" }).click()
+  const dialog = page.getByRole("dialog", { name: "token を再発行しますか" })
   await expect(dialog).toBeVisible()
-  await dialog.getByRole("button", { name: "やめる" }).click()
+  await dialog.getByRole("button", { name: "キャンセル" }).click()
   await expect(dialog).toBeHidden()
   await tab(page, "ホストへの導入").click()
   expect((await shownConfig(page)).server.token).toBe(config.server.token)
 
   // A new token replaces the one on the screen.
   await tab(page, "設定").click()
-  await page.getByRole("button", { name: "token を発行し直す" }).click()
-  await dialog.getByRole("button", { name: "発行し直す" }).click()
-  await expect(page.getByRole("status")).toContainText("token を発行し直しました")
+  await page.getByRole("button", { name: "token を再発行" }).click()
+  await dialog.getByRole("button", { name: "再発行" }).click()
+  await expect(page.getByRole("status")).toContainText("token を再発行しました")
   await tab(page, "ホストへの導入").click()
   const reissued = await shownConfig(page)
   expect(reissued.server.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
@@ -87,10 +95,10 @@ test("an owner registers a service, gets its first configuration file, and adds 
   expect((await other.goto(`/services/${id}`))?.status()).toBe(404)
 
   await tab(page, "設定").click()
-  await page.getByLabel("足す人の DDBJ account の名前").fill("E2E-Owner-B")
-  await page.getByRole("button", { name: "担当者に足す" }).click()
-  await expect(page.getByRole("status")).toContainText("e2e-owner-b を担当者に足しました")
-  await expect(page.getByLabel("足す人の DDBJ account の名前")).toHaveValue("")
+  await page.getByLabel("追加する人の DDBJ account").fill("E2E-Owner-B")
+  await page.getByRole("button", { name: "担当者を追加" }).click()
+  await expect(page.getByRole("status")).toContainText("e2e-owner-b を担当者に追加しました")
+  await expect(page.getByLabel("追加する人の DDBJ account")).toHaveValue("")
 
   await other.goto("/")
   await other.getByRole("link", { name: "e2e のサービス" }).click()
@@ -111,7 +119,7 @@ test("an owner gives a service another name, and a refused name is said at the b
 
   await tab(page, "設定").click()
   await page.getByLabel("サービスの名前").fill("名前を変えた後")
-  await page.getByRole("button", { name: "名前を変える" }).click()
+  await page.getByRole("button", { name: "名前を変更" }).click()
 
   await expect(page.getByRole("status")).toContainText("名前を変えました")
   await expect(page.getByRole("heading", { name: "名前を変えた後" })).toBeVisible()
@@ -119,7 +127,7 @@ test("an owner gives a service another name, and a refused name is said at the b
 
   // The browser itself holds back an empty name; a name of spaces reaches the server.
   await page.getByLabel("サービスの名前").fill("   ")
-  await page.getByRole("button", { name: "名前を変える" }).click()
+  await page.getByRole("button", { name: "名前を変更" }).click()
   await expect(page.getByRole("alert")).toContainText("名前は、1 文字から 100 文字まで")
   await expect(page.getByLabel("サービスの名前")).toHaveAttribute("aria-invalid", "true")
   await expect(page.getByRole("heading", { name: "名前を変えた後" })).toBeVisible()
@@ -253,9 +261,9 @@ test("an administrator invites somebody with a link, and the link works once", a
   await signIn(adminContext, ADMIN, address)
   const admin = await adminContext.newPage()
   await admin.goto("/admins")
-  await expect(admin.getByText("e2e-admin").first()).toBeVisible()
+  await expect(admin.getByRole("cell", { name: "e2e-admin", exact: true })).toBeVisible()
 
-  await admin.getByRole("button", { name: "招待リンクを作る" }).click()
+  await admin.getByRole("button", { name: "招待リンクを作成" }).click()
   const link = admin.getByRole("region", { name: "招待リンク" })
   await expect(link).toContainText(new RegExp(`${address}/admins/invite#[A-Za-z0-9_-]{43}`))
   const invitation = /\S*\/admins\/invite#[A-Za-z0-9_-]{43}/.exec(await link.innerText())?.[0] ?? ""
@@ -267,7 +275,7 @@ test("an administrator invites somebody with a link, and the link works once", a
   expect((await invited.goto("/admins"))?.status()).toBe(403)
   await invited.goto(invitation)
   await invited.waitForURL("**/admins")
-  await expect(invited.getByText("e2e-owner-b").first()).toBeVisible()
+  await expect(invited.getByRole("cell", { name: "e2e-owner-b", exact: true })).toBeVisible()
 
   // The record says who was made an administrator, by whom, and that it came through a link.
   await admin.goto("/admins/events")
@@ -344,7 +352,7 @@ test("every screen runs under its Content-Security-Policy with nothing refused",
 
   // The script of the screen ran: the dialog opens and the button copies.
   await page.goto(`/services/${id}/settings`)
-  await page.getByRole("button", { name: "token を発行し直す" }).click()
+  await page.getByRole("button", { name: "token を再発行" }).click()
   await expect(page.getByRole("dialog")).toBeVisible()
   // The stylesheet and the font of the screen were loaded.
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(250, 250, 252)")

@@ -1,15 +1,18 @@
 import type { ReactNode } from "react"
 
+import type { Account } from "./account-menu"
 import { Footer } from "./footer"
-import { type Account, Header } from "./header"
+import { Header } from "./header"
 
 interface ShellLayoutProps {
   account: Account | null | undefined
+  /** The screen stands without the header: the screen to sign in on, which has nowhere else to go. */
+  bare?: boolean
   children: ReactNode
 }
 
 /** The frame of every screen: the link that skips to the content, the header, and the footer around the screen. */
-export function ShellLayout({ account, children }: ShellLayoutProps) {
+export function ShellLayout({ account, bare = false, children }: ShellLayoutProps) {
   return (
     <div className="flex min-h-screen flex-col bg-surface-subtle text-fs-body leading-normal text-ink">
       <a
@@ -18,7 +21,7 @@ export function ShellLayout({ account, children }: ShellLayoutProps) {
       >
         本文へ移動
       </a>
-      <Header account={account} />
+      {!bare && <Header account={account} />}
       <div className="flex flex-1 flex-col">{children}</div>
       <Footer />
     </div>

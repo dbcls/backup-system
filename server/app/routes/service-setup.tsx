@@ -146,7 +146,7 @@ function HostFile({ under, one }: { under: string, one: HostSetup & { differs: b
         </Callout>
       )}
       <CodeBlock label={`${one.host} の実行の設定`}>{one.config}</CodeBlock>
-      <div><DownloadButton href={`${under}/zuke.json?host=${encodeURIComponent(one.host)}`} download="zuke.json">zuke.json をダウンロードする</DownloadButton></div>
+      <div><DownloadButton href={`${under}/zuke.json?host=${encodeURIComponent(one.host)}`} download="zuke.json">zuke.json をダウンロード</DownloadButton></div>
       <Table caption={`${one.host} に、保存先ごとに用意するもの`}>
         <thead>
           <tr>
@@ -270,7 +270,7 @@ export default function ServiceSetup({ loaderData }: Route.ComponentProps) {
                 {" として置き、所有者だけが読める権限にします。token が入っています。"}
               </Text>
               <CodeBlock label="実行の設定" testId="first-config">{setup.config}</CodeBlock>
-              <div><DownloadButton href={`${under}/zuke.json`} download="zuke.json">zuke.json をダウンロードする</DownloadButton></div>
+              <div><DownloadButton href={`${under}/zuke.json`} download="zuke.json">zuke.json をダウンロード</DownloadButton></div>
             </Step>
             <Step number={3} title="scan する">
               <Text>写す候補の directory を scan して、directory ごとの大きさを Zuke server に送ります。</Text>

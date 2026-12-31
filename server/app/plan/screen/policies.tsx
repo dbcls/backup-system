@@ -184,7 +184,7 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
                           <Icon name="triangle-alert" className="mt-[0.2em]" />
                           他のサービスの実行が多い時刻です
                         </span>
-                        <Button type="button" size="xs" kind="quiet" onClick={() => { change({ startMinute: suggestion }) }}>{`${minuteText(suggestion)} にする`}</Button>
+                        <Button type="button" size="xs" kind="quiet" icon="clock" onClick={() => { change({ startMinute: suggestion }) }}>{`${minuteText(suggestion)} に変更`}</Button>
                       </span>
                     )}
                   </Td>
@@ -226,7 +226,8 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
                       type="button"
                       size="xs"
                       kind="quiet"
-                      aria-label={`消す (${index + 1} 行目のポリシー)`}
+                      icon="trash"
+                      aria-label={`削除 (${index + 1} 行目のポリシー)`}
                       onClick={() => {
                         // The next policy that is added can get the id of this one, and starts closed and with nothing typed.
                         setOpen(false)
@@ -234,7 +235,7 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
                         dispatch({ type: "remove-policy", id: one.id })
                       }}
                     >
-                      消す
+                      削除
                     </Button>
                   </Td>
                 </Tr>
@@ -314,7 +315,7 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
             if (added !== null) dispatch({ type: "add-policy", policy: added })
           }}
         >
-          ポリシーを足す
+          ポリシーを追加
         </Button>
         <span className="text-fs-label text-ink-soft">{`ポリシーは ${MAX_POLICIES} 個までです。起動する時刻は、ホストの時計の時刻です。`}</span>
       </div>

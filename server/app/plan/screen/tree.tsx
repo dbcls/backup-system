@@ -151,8 +151,8 @@ function Row({ row, top, ...shared }: RowProps) {
           {hidden > 0 && (
             <li className="flex flex-wrap items-center gap-3 border-b border-brand-soft py-1.5 pl-7 text-fs-label text-ink-soft">
               {`直下の directory ${formatNumber(branch.total)} 個のうち、${formatNumber(shown.length)} 個を表示しています。残りの ${formatNumber(hidden)} 個は、合計 ${formatSize(hiddenSize)} です。`}
-              <Button type="button" size="xs" kind="quiet" disabled={loading.has(key)} aria-label={`さらに 100 個を表示する (${directoryName(choosing, tree.host, row.path)})`} onClick={() => { onMore(tree.scanId, row.relative) }}>
-                {loading.has(key) ? "読み込んでいます…" : "さらに 100 個を表示する"}
+              <Button type="button" size="xs" kind="quiet" icon="chevron-down" disabled={loading.has(key)} aria-label={`さらに 100 個を表示 (${directoryName(choosing, tree.host, row.path)})`} onClick={() => { onMore(tree.scanId, row.relative) }}>
+                {loading.has(key) ? "読み込み中…" : "さらに 100 個を表示"}
               </Button>
             </li>
           )}
@@ -214,7 +214,7 @@ export function UnknownDirectories({ directories, choosing }: UnknownProps) {
                 </span>
               </div>
               <div className={CHOICE}><ChoiceSelect host={one.host} path={one.path} top={false} choosing={choosing} /></div>
-              <Button type="button" size="xs" kind="quiet" onClick={() => { choosing.onChoose(one.host, one.path, undefined) }}>選択を外す</Button>
+              <Button type="button" size="xs" kind="quiet" icon="close" onClick={() => { choosing.onChoose(one.host, one.path, undefined) }}>選択を解除</Button>
             </li>
           )
         })}

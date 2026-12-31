@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { createRoutesStub } from "react-router"
 import { describe, expect, it } from "vitest"
 
-import { Breadcrumb, Button, Callout, Choice, CodeBlock, ConfirmButton, ExternalLink, Instant, Meter, pageOf, Pager, pageRange, StatusTag, Table, Tabs, Td, TextArea, TextField, Th, Tr } from "./index"
+import { Breadcrumb, Button, Callout, Choice, CodeBlock, ConfirmButton, ExternalLink, IconButton, Instant, Meter, pageOf, Pager, pageRange, StatusTag, Table, Tabs, Td, TextArea, TextField, Th, Tr } from "./index"
 
 /** The markup of the parts: what a reader who does not see the screen is told. */
 function render(node: ReactNode, at = "/"): string {
@@ -49,8 +49,8 @@ describe("Pager", () => {
     const html = render(<Pager page={2} perPage={50} total={120} />)
 
     expect(html).toContain("51–100 / 120")
-    expect(html).toMatch(/<a[^>]*href="\/"[^>]*>前へ<\/a>/)
-    expect(html).toMatch(/<a[^>]*href="\/\?page=3"[^>]*>次へ<\/a>/)
+    expect(html).toMatch(/<a[^>]*href="\/"[^>]*>(?:(?!<\/a>).)*前へ/)
+    expect(html).toMatch(/<a[^>]*href="\/\?page=3"[^>]*>(?:(?!<\/a>).)*次へ/)
   })
 
   it("has no link past either end", () => {
@@ -107,38 +107,45 @@ describe("the parts that say a state", () => {
 
 describe("Button", () => {
   it("submits the form that it is in unless it is told otherwise", () => {
-    expect(render(<Button>登録する</Button>)).not.toContain("type=")
-    expect(render(<Button type="button">開く</Button>)).toContain("type=\"button\"")
+    expect(render(<Button icon="plus">登録</Button>)).not.toContain("type=")
+    expect(render(<Button type="button" icon="plus">開く</Button>)).toContain("type=\"button\"")
   })
 
   it("says that it is disabled in both ways", () => {
-    const html = render(<Button disabled>使えない</Button>)
+    const html = render(<Button icon="plus" disabled>使えない</Button>)
 
     expect(html).toContain("disabled=\"\"")
     expect(html).toContain("aria-disabled=\"true\"")
+  })
+
+  it("names a button that shows a glyph alone", () => {
+    const html = render(<IconButton type="button" icon="arrow-up" label="上へ (2 行目のリンク)" />)
+
+    expect(html).toContain("aria-label=\"上へ (2 行目のリンク)\"")
+    expect(html).toContain("title=\"上へ (2 行目のリンク)\"")
   })
 })
 
 describe("ConfirmButton", () => {
   it("sends its fields with a POST from the dialog only", () => {
-    const html = render(<ConfirmButton label="外す" title="外しますか" confirm="外す" fields={{ intent: "remove-owner", ownerId: "id-1" }}>外された人は見られなくなります。</ConfirmButton>)
+    const html = render(<ConfirmButton label="外す" icon="user-minus" title="外しますか" confirm="外す" fields={{ intent: "remove-owner", ownerId: "id-1" }}>外された人は見られなくなります。</ConfirmButton>)
     const [before, dialog = ""] = html.split("<dialog")
 
     // The button on the screen opens the dialog and sends nothing itself.
-    expect(before).toMatch(/<button[^>]*type="button"[^>]*>外す<\/button>/)
+    expect(before).toMatch(/<button[^>]*type="button"[^>]*>.*外す<\/span><\/button>/)
     expect(before).not.toContain("<form")
     expect(dialog).toMatch(/<form[^>]*method="post"/)
     expect(dialog).toContain("<input type=\"hidden\" name=\"intent\" value=\"remove-owner\"/>")
     expect(dialog).toContain("<input type=\"hidden\" name=\"ownerId\" value=\"id-1\"/>")
-    expect(dialog).toMatch(/<button[^>]*type="submit"[^>]*>外す<\/button>/)
+    expect(dialog).toMatch(/<button[^>]*type="submit"[^>]*>.*外す<\/span><\/button>/)
   })
 
   it("names the dialog by its question, and offers the way out first", () => {
-    const html = render(<ConfirmButton label="外す" title="外しますか" confirm="外す" fields={{}}>説明</ConfirmButton>)
+    const html = render(<ConfirmButton label="外す" icon="user-minus" title="外しますか" confirm="外す" fields={{}}>説明</ConfirmButton>)
     const labelledBy = /<dialog[^>]*aria-labelledby="([^"]+)"/.exec(html)?.[1] ?? ""
 
     expect(html).toContain(`<h2 id="${labelledBy}"`)
-    expect(html.indexOf("やめる")).toBeLessThan(html.lastIndexOf("外す"))
+    expect(html.indexOf("キャンセル")).toBeLessThan(html.lastIndexOf("外す"))
   })
 })
 

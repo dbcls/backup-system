@@ -38,13 +38,13 @@ export default function NewDestination({ actionData }: Route.ComponentProps) {
     <Page width="narrow">
       <Breadcrumb items={[{ label: "保存先", to: "/destinations" }, { label: "保存先の登録" }]} />
       <Card>
-        <PageHeading>保存先を登録する</PageHeading>
+        <PageHeading>保存先を登録</PageHeading>
         <div className="mt-3">
           <Lead>担当者が、ポリシーの調整で選べる保存先を登録します。保存先の鍵は、Zuke server に登録しません。</Lead>
         </div>
       </Card>
       {actionData !== undefined && <Callout tone="critical" role="alert">入力した内容を、確かめてください。</Callout>}
-      <DestinationForm fixed={null} values={actionData?.values ?? {}} errors={actionData?.errors ?? {}} submit="登録する" cancelTo="/destinations" />
+      <DestinationForm fixed={null} values={actionData?.values ?? {}} errors={actionData?.errors ?? {}} submit={{ text: "登録", icon: "plus" }} cancelTo="/destinations" />
     </Page>
   )
 }

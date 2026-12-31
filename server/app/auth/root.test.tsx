@@ -70,13 +70,18 @@ describe("the root middleware", () => {
 })
 
 describe("the header", () => {
-  function render(actor: { name: string, accountName: string, isAdmin: boolean } | null): string {
-    const Stub = createRoutesStub([{ path: "/", id: "root", Component: App as never }])
-    return renderToStaticMarkup(<Stub initialEntries={["/"]} hydrationData={{ loaderData: { root: { actor } } }} />)
+  function render(actor: { name: string, accountName: string, isAdmin: boolean } | null, at = "/"): string {
+    const Stub = createRoutesStub([{ path: "*", id: "root", Component: App as never }])
+    return renderToStaticMarkup(<Stub initialEntries={[at]} hydrationData={{ loaderData: { root: { actor } } }} />)
   }
 
-  it("offers signing in to a reader who is not signed in", () => {
-    const html = render(null)
+  it("is left out of the front page for a reader who is not signed in: the page is the way to sign in", () => {
+    expect(render(null)).not.toContain("<header")
+    expect(render(null)).toContain("<footer")
+  })
+
+  it("offers signing in on every other screen to a reader who is not signed in", () => {
+    const html = render(null, "/admins/invite")
     expect(html).toContain("href=\"/auth/login\"")
     expect(html).not.toContain("ログアウト")
     expect(html).not.toContain("href=\"/admins\"")
@@ -84,7 +89,8 @@ describe("the header", () => {
 
   it("shows who is signed in and posts signing out", () => {
     const html = render({ name: "Curator", accountName: "ts-curator", isAdmin: false })
-    expect(html).toContain("Curator (ts-curator)")
+    expect(html).toContain("aria-label=\"アカウント: ts-curator\"")
+    expect(html).toContain("Curator")
     expect(html).toMatch(/<form(?=[^>]*method="post")(?=[^>]*action="\/auth\/logout")/)
     expect(html).not.toContain("href=\"/admins\"")
     expect(html).not.toContain("href=\"/auth/login\"")

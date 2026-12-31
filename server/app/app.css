@@ -106,6 +106,13 @@
   --shadow-focus:     0 0 0 4px var(--color-focus);
 }
 
+/* Trims a line of text to the height of its capitals, so that a box that centers
+   the text centers the letters, and not the room that the font keeps over and
+   under them. A browser without text-box keeps that room. */
+@utility text-trim-cap {
+  text-box: trim-both cap alphabetic;
+}
+
 /* The focus rules are in @layer base so that a utility class can override them. */
 @layer base {
   *:focus:not(:focus-visible) {

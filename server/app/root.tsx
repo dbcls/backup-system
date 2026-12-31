@@ -1,11 +1,11 @@
-import { isRouteErrorResponse, Links, Meta, Outlet, Scripts, ScrollRestoration, useRouteLoaderData } from "react-router"
+import { isRouteErrorResponse, Links, Meta, Outlet, Scripts, ScrollRestoration, useLocation, useRouteLoaderData } from "react-router"
 
 import { readActor, withinOneRequest } from "~/auth/actor.server"
 import { crossSiteRefusal, heldToSameOrigin, refusedAsCrossSite } from "~/auth/csrf"
 import { loadConfig } from "~/config.server"
 import { contentSecurityPolicy } from "~/csp"
 import { ShellLayout } from "~/shell"
-import { Card, Lead, Page, PageHeading, TextLink } from "~/ui"
+import { ButtonLink, Card, Lead, Page, PageHeading } from "~/ui"
 
 import type { Route } from "./+types/root"
 import stylesheet from "./app.css?url"
@@ -73,8 +73,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App({ loaderData }: Route.ComponentProps) {
+  const { pathname } = useLocation()
+
   return (
-    <ShellLayout account={loaderData.actor}>
+    <ShellLayout account={loaderData.actor} bare={loaderData.actor === null && pathname === "/"}>
       <Outlet />
     </ShellLayout>
   )
@@ -93,10 +95,8 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
       <Page width="narrow">
         <Card>
           <PageHeading>{notFound ? "ページが見つかりません" : "エラーが発生しました"}</PageHeading>
-          <div className="mt-3 flex flex-col gap-3">
-            <Lead>{notFound ? "URL を確認してください。" : "時間をおいて、もう一度お試しください。"}</Lead>
-            <p className="text-fs-body-sm"><TextLink to="/">サービスの一覧へ</TextLink></p>
-          </div>
+          {!notFound && <div className="mt-3"><Lead>時間をおいて、もう一度お試しください。</Lead></div>}
+          <div className="mt-6"><ButtonLink to="/" size="md" icon="home">Home</ButtonLink></div>
         </Card>
       </Page>
     </ShellLayout>

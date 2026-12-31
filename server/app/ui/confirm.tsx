@@ -2,10 +2,13 @@ import { type ReactNode, useId, useRef } from "react"
 import { Form } from "react-router"
 
 import { Button, type ButtonKind, type ButtonSize } from "./button"
+import type { IconName } from "./icons"
 
 interface ConfirmButtonProps {
   /** The text of the button that opens the dialog. */
   label: string
+  /** The glyph of the operation, on both of its buttons. */
+  icon: IconName
   kind?: ButtonKind
   size?: ButtonSize
   /** The question that the dialog asks. */
@@ -27,13 +30,13 @@ interface ConfirmButtonProps {
  * focus back to the button. The first button in it is the one that changes
  * nothing, so that is where the focus starts.
  */
-export function ConfirmButton({ label, kind = "danger", size = "sm", title, confirm, fields, children }: ConfirmButtonProps) {
+export function ConfirmButton({ label, icon, kind = "danger", size = "sm", title, confirm, fields, children }: ConfirmButtonProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
   return (
     <>
-      <Button type="button" kind={kind} size={size} onClick={() => dialog.current?.showModal()}>{label}</Button>
+      <Button type="button" icon={icon} kind={kind} size={size} onClick={() => dialog.current?.showModal()}>{label}</Button>
       <dialog
         ref={dialog}
         aria-labelledby={titleId}
@@ -48,8 +51,8 @@ export function ConfirmButton({ label, kind = "danger", size = "sm", title, conf
           <h2 id={titleId} className="text-fs-h2 leading-tight font-bold text-ink">{title}</h2>
           <div className="text-fs-body-sm leading-relaxed font-normal text-ink-mid">{children}</div>
           <div className="flex justify-end gap-2">
-            <Button type="button" size="md" onClick={() => dialog.current?.close()}>やめる</Button>
-            <Button type="submit" size="md" kind="danger">{confirm}</Button>
+            <Button type="button" icon="close" size="md" onClick={() => dialog.current?.close()}>キャンセル</Button>
+            <Button type="submit" icon={icon} size="md" kind="danger">{confirm}</Button>
           </div>
         </Form>
       </dialog>

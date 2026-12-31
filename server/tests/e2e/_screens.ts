@@ -27,8 +27,8 @@ export function tab(page: Page, name: string) {
 /** Registers a service that is backed up, and stays on the steps that put zuke on a host. */
 export async function register(page: Page, label: string): Promise<void> {
   await page.goto("/services/new")
-  await page.getByLabel("名前").fill(label)
-  await page.getByRole("button", { name: "登録する" }).click()
+  await page.getByLabel("サービス名").fill(label)
+  await page.getByRole("button", { name: "登録", exact: true }).click()
   await page.waitForURL("**/setup")
 }
 

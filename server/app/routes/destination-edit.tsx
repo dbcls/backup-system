@@ -47,13 +47,13 @@ export default function EditDestination({ loaderData, actionData }: Route.Compon
     <Page width="narrow">
       <Breadcrumb items={[{ label: "保存先", to: "/destinations" }, { label, to: back }, { label: "保存先の編集" }]} />
       <Card>
-        <PageHeading>保存先を変える</PageHeading>
+        <PageHeading>保存先を編集</PageHeading>
         <div className="mt-3">
           <Lead>接続先を変えても、ホストの実行の設定は変わりません。担当者が、ホストへの導入の画面の実行の設定で、ホストのファイルを置き換えます。</Lead>
         </div>
       </Card>
       {actionData !== undefined && <Callout tone="critical" role="alert">入力した内容を、確かめてください。</Callout>}
-      <DestinationForm fixed={{ name, type }} values={actionData?.values ?? values} errors={actionData?.errors ?? {}} submit="変える" cancelTo={back} />
+      <DestinationForm fixed={{ name, type }} values={actionData?.values ?? values} errors={actionData?.errors ?? {}} submit={{ text: "保存", icon: "save" }} cancelTo={back} />
     </Page>
   )
 }

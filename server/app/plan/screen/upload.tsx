@@ -48,10 +48,10 @@ export function ScanUpload({ serviceId }: { serviceId: string }) {
             setFile(event.target.files?.[0] ?? null)
             setSent({ state: "idle" })
           }}
-          className="max-w-full text-fs-body-sm text-ink-mid file:mr-3 file:h-7 file:cursor-pointer file:rounded-button file:border file:border-solid file:border-border-soft file:bg-surface file:px-3 file:text-fs-body-sm file:font-semibold file:text-ink hover:file:bg-brand-soft"
+          className="max-w-full text-fs-body-sm text-ink-mid file:mr-3 file:h-7 file:cursor-pointer file:rounded-button file:border file:border-solid file:border-brand-light file:bg-surface file:px-3 file:text-fs-body-sm file:font-semibold file:text-brand hover:file:border-brand hover:file:bg-brand-soft"
         />
-        <Button type="button" kind="primary" disabled={file === null || sent.state === "sending"} onClick={() => { void send() }}>
-          {sent.state === "sending" ? "送っています…" : "送る"}
+        <Button type="button" kind="primary" icon="send" disabled={file === null || sent.state === "sending"} onClick={() => { void send() }}>
+          {sent.state === "sending" ? "送信中…" : "送信"}
         </Button>
       </div>
       {sent.state === "answered" && (

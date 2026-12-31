@@ -25,6 +25,10 @@ describe("the root ErrorBoundary", () => {
     expect(render(routeErrorResponse(404))).toContain("ページが見つかりません")
   })
 
+  it.each([404, 500])("leads back to the front page for %s", (status) => {
+    expect(render(routeErrorResponse(status))).toMatch(/<a[^>]*href="\/"[^>]*>(?:(?!<\/a>).)*Home/)
+  })
+
   it.each([400, 403, 405, 500, 503])("shows the general message for %s", (status) => {
     expect(render(routeErrorResponse(status))).toContain("エラーが発生しました")
   })

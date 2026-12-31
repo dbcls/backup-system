@@ -4,7 +4,7 @@ import { requireActor } from "~/auth/actor.server"
 import { getDb } from "~/db/client.server"
 import { cleanLabel, MAX_LABEL } from "~/services/names"
 import { createService } from "~/services/services.server"
-import { Breadcrumb, Button, Card, Choice, ChoiceGroup, Lead, Page, PageHeading, TextField } from "~/ui"
+import { Breadcrumb, Button, Card, Choice, ChoiceGroup, Page, PageHeading, TextField } from "~/ui"
 
 import type { Route } from "./+types/services-new"
 
@@ -32,25 +32,22 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export function meta() {
-  return [{ title: "サービスの登録 - Zuke" }]
+  return [{ title: "サービスを登録 - Zuke" }]
 }
 
 export default function NewService({ actionData }: Route.ComponentProps) {
   return (
     <Page width="narrow">
-      <Breadcrumb items={[{ label: "サービス", to: "/" }, { label: "サービスの登録" }]} />
+      <Breadcrumb items={[{ label: "サービス", to: "/" }, { label: "サービスを登録" }]} />
       <Card>
-        <PageHeading>サービスを登録する</PageHeading>
-        <div className="mt-3">
-          <Lead>登録した人が、最初の担当者になります。名前は、後から変えられます。</Lead>
-        </div>
+        <PageHeading>サービスを登録</PageHeading>
         <Form method="post" className="mt-6 flex flex-col gap-6">
-          <TextField label="名前" name="label" maxLength={MAX_LABEL} required error={actionData?.message ?? null} hint={`${MAX_LABEL} 文字までの 1 行で入力します。`} />
-          <ChoiceGroup legend="backup">
-            <Choice name="backup" value="yes" label="backup する" sub="ホストの directory を、保存先に写します。" defaultChecked />
-            <Choice name="backup" value="no" label="backup しない" sub="データを入力から作り直せるサービスです。一覧に「backup しない」と表示します。" />
+          <TextField label="サービス名" name="label" placeholder="例: humandbs-production" maxLength={MAX_LABEL} required error={actionData?.message ?? null} />
+          <ChoiceGroup legend="このサービスのデータを backup しますか？">
+            <Choice name="backup" value="yes" label="する" sub="登録後に、設定の手順へ進みます。" defaultChecked />
+            <Choice name="backup" value="no" label="しない" sub="元データから作り直せるなど、backup が要らないサービスです。" />
           </ChoiceGroup>
-          <div><Button kind="primary" size="md">登録する</Button></div>
+          <div><Button kind="primary" size="md" icon="plus">登録</Button></div>
         </Form>
       </Card>
     </Page>

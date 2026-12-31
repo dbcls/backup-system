@@ -4,7 +4,7 @@ import { Form } from "react-router"
 import type { DestinationType, PriceSource } from "~/db/schema"
 import { AWS_STORAGE_CLASSES } from "~/prices/storage-classes"
 import { MAX_LABEL } from "~/services/names"
-import { Button, ButtonLink, Card, Choice, ChoiceGroup, Fact, Facts, Lead, Mono, SectionHeading, TextArea, TextField } from "~/ui"
+import { Button, ButtonLink, Card, Choice, ChoiceGroup, Fact, Facts, type IconName, Lead, Mono, SectionHeading, TextArea, TextField } from "~/ui"
 
 import { type DestinationErrors, type DestinationField, MAX_CAPACITY_TIB, MAX_DESCRIPTION, MAX_DESTINATION_NAME, TYPE_LABEL } from "./names"
 
@@ -16,8 +16,8 @@ interface DestinationFormProps {
   fixed: { name: string, type: DestinationType } | null
   values: DestinationFormValues
   errors: DestinationErrors
-  /** The text of the button that sends the form. */
-  submit: string
+  /** The button that sends the form. */
+  submit: { text: string, icon: IconName }
   /** Where the reader goes without sending the form. */
   cancelTo: string
 }
@@ -156,8 +156,8 @@ export function DestinationForm({ fixed, values, errors, submit, cancelTo }: Des
           />
         </div>
         <div className="mt-6 flex items-center gap-2">
-          <Button kind="primary" size="md">{submit}</Button>
-          <ButtonLink to={cancelTo} size="md">やめる</ButtonLink>
+          <Button kind="primary" size="md" icon={submit.icon}>{submit.text}</Button>
+          <ButtonLink to={cancelTo} size="md" icon="close">キャンセル</ButtonLink>
         </div>
       </Card>
     </Form>

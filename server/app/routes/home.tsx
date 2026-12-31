@@ -9,13 +9,13 @@ import { pairGrowths } from "~/services/sizes.server"
 import { summariesOf } from "~/services/state.server"
 import { statusRank } from "~/services/status"
 import { ServiceStatusTag } from "~/services/status-view"
-import { buttonClass, ButtonLink, Card, Dash, EmptyNotice, Icon, Instant, Lead, Page, PageHeading, Table, Td, TextLink, Th, Tr } from "~/ui"
+import { buttonClass, ButtonLink, Card, cn, Dash, EmptyNotice, ExternalLink, Icon, Instant, Lead, Page, PageHeading, Table, Td, TextLink, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/home"
 
 /**
- * The front page: what the Zuke server is for somebody who is not signed in,
- * and the services that the person may see for somebody who is. The services
+ * The front page: the way to sign in for somebody who is not signed in, and
+ * the services that the person may see for somebody who is. The services
  * with a problem come first, and services of one state are in the order of
  * their names.
  */
@@ -50,29 +50,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 export default function Home({ loaderData }: Route.ComponentProps) {
   const { services } = loaderData
 
-  if (services === null) {
-    return (
-      <Page width="narrow">
-        <Card>
-          <PageHeading>Zuke</PageHeading>
-          <div className="mt-3 flex flex-col items-start gap-5">
-            <Lead>BSI のサービスのデータを、外部の保存先に、過去の時点の内容を残して写します。担当者は、写す directory、写す間隔、残す数、保存先を調整します。</Lead>
-            <a href="/auth/login" className={buttonClass("primary", "md")}>
-              <Icon name="user" />
-              DDBJ account でログインする
-            </a>
-          </div>
-        </Card>
-      </Page>
-    )
-  }
+  if (services === null) return <SignIn />
 
   return (
     <Page>
       <Card>
         <div className="flex items-start justify-between gap-6">
           <PageHeading>サービス</PageHeading>
-          <ButtonLink to="/services/new" kind="primary" icon="plus">サービスを登録する</ButtonLink>
+          <ButtonLink to="/services/new" kind="primary" icon="plus">サービスを登録</ButtonLink>
         </div>
         {services.length === 0
           ? (
@@ -113,5 +98,24 @@ export default function Home({ loaderData }: Route.ComponentProps) {
             )}
       </Card>
     </Page>
+  )
+}
+
+/** Where the DDBJ account is explained, and made. */
+const DDBJ_ACCOUNT_URL = "https://www.ddbj.nig.ac.jp/ddbj-account.html"
+
+/** What somebody who is not signed in sees: one card in the middle of the screen, with the way to sign in. */
+function SignIn() {
+  return (
+    <main id="main" className="flex flex-1 items-center justify-center px-page-gutter py-10">
+      <div className="flex w-90 max-w-full flex-col items-center gap-7 rounded-card border border-border-soft bg-surface px-8 pt-9 pb-7 shadow-card">
+        <h1 className="font-mono text-fs-h1 leading-none font-medium tracking-brand text-ink">Zuke</h1>
+        <a href="/auth/login" className={cn(buttonClass("primary", "md"), "w-full")}>
+          <Icon name="log-in" />
+          <span className="text-trim-cap">DDBJ account でログイン</span>
+        </a>
+        <p className="text-fs-label"><ExternalLink href={DDBJ_ACCOUNT_URL}>DDBJ account とは</ExternalLink></p>
+      </div>
+    </main>
   )
 }

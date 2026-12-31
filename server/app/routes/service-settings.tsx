@@ -83,18 +83,18 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
     case "end":
       if (!await endService(db, actor, service)) return refused("ended")
-      return done("サービスを終了にしました。")
+      return done("サービスを終了しました。")
     case "reopen":
       if (!await reopenService(db, actor, service)) return refused("not-ended")
       return done("サービスの終了を取り消しました。")
     case "reissue-token":
       await reissueToken(db, actor, service)
-      return done("token を発行し直しました。ホストの実行の設定を置き換えてください。")
+      return done("token を再発行しました。ホストの実行の設定を置き換えてください。")
     case "add-owner": {
       const accountName = cleanAccountName(typed("accountName"))
       if (accountName === null) return refused("account-name")
       if (await addOwner(db, actor, service, accountName) === "already") return refused("already")
-      return done(`${accountName} を担当者に足しました。`)
+      return done(`${accountName} を担当者に追加しました。`)
     }
     case "remove-owner": {
       const outcome = await removeOwner(db, actor, service, typed("ownerId"))
@@ -137,7 +137,7 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
             required
             error={actionData?.reason === "label" ? actionData.message : null}
           />
-          <div className="pt-[1.6rem]"><Button size="md">名前を変える</Button></div>
+          <div className="pt-[1.6rem]"><Button size="md" icon="pencil">名前を変更</Button></div>
         </Form>
       </Card>
 
@@ -159,23 +159,24 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
       <Card>
         <SectionHeading>担当者</SectionHeading>
         <div className="mt-2">
-          <Lead>担当者は全員、このサービスを見ることも、変えることもできます。足された人は、ログインすると、一覧にこのサービスが表示されます。</Lead>
+          <Lead>担当者は全員、このサービスを見ることも、変えることもできます。追加された人がログインすると、一覧にこのサービスが表示されます。</Lead>
         </div>
         <div className="mt-3">
           <Table caption="担当者">
             <tbody>
               {owners.map((owner) => (
                 <Tr key={owner.id}>
-                  <Td>
+                  <Td middle>
                     <span className="inline-flex flex-wrap items-center gap-2">
                       <Mono>{owner.accountName}</Mono>
                       {owner.me && <Tag>自分</Tag>}
                       {!owner.signedIn && <Tag>まだログインしていません</Tag>}
                     </span>
                   </Td>
-                  <Td align="right">
+                  <Td align="right" middle>
                     <ConfirmButton
                       label="外す"
+                      icon="user-minus"
                       kind="quiet"
                       size="xs"
                       title={`${owner.accountName} を担当者から外しますか`}
@@ -195,7 +196,7 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
         <Form method="post" className="mt-5 flex items-start gap-2" key={owners.length}>
           <input type="hidden" name="intent" value="add-owner" />
           <TextField
-            label="足す人の DDBJ account の名前"
+            label="追加する人の DDBJ account"
             name="accountName"
             maxLength={MAX_ACCOUNT_NAME}
             required
@@ -203,7 +204,7 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
             width="short"
             error={actionData?.reason === "account-name" || actionData?.reason === "already" ? actionData.message : null}
           />
-          <div className="pt-[1.6rem]"><Button size="md">担当者に足す</Button></div>
+          <div className="pt-[1.6rem]"><Button size="md" icon="user-plus">担当者を追加</Button></div>
         </Form>
       </Card>
 
@@ -213,19 +214,19 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
           <div className="mt-2">
             <Lead>
               <Mono>zuke</Mono>
-              {" が、結果を送るときに使う値です。実行の設定に入っています。token が他の人に渡ったときに、発行し直します。"}
+              {" が、結果を送るときに使う値です。実行の設定に入っています。token が他の人に渡ったときに、再発行します。"}
             </Lead>
           </div>
           <div className="mt-4">
-            <ConfirmButton label="token を発行し直す" title="token を発行し直しますか" confirm="発行し直す" fields={{ intent: "reissue-token" }}>
-              今の token を書いた実行の設定からは、結果を送れなくなります。発行し直した後に、全てのホストの実行の設定を置き換えてください。
+            <ConfirmButton label="token を再発行" icon="rotate" title="token を再発行しますか" confirm="再発行" fields={{ intent: "reissue-token" }}>
+              今の token を書いた実行の設定からは、結果を送れなくなります。再発行した後に、全てのホストの実行の設定を置き換えてください。
             </ConfirmButton>
           </div>
         </Card>
       )}
 
       <Card>
-        <SectionHeading>サービスを終了にする</SectionHeading>
+        <SectionHeading>サービスの終了</SectionHeading>
         {service.endedAt === null
           ? (
               <>
@@ -233,7 +234,7 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
                   <Lead>サービスをやめたときに、終了にします。一覧の状態が「終了」になります。保存先のデータと、実行の履歴は消えません。保存先のデータをいつ消すかは、管理者が決めます。</Lead>
                 </div>
                 <div className="mt-4">
-                  <ConfirmButton label="サービスを終了にする" title="サービスを終了にしますか" confirm="終了にする" fields={{ intent: "end" }}>
+                  <ConfirmButton label="サービスを終了" icon="circle-stop" title="サービスを終了しますか" confirm="終了" fields={{ intent: "end" }}>
                     先に、ホストの crontab から、zuke の行を消してください。行が残っていると、zuke は写し続けます。終了は、後から取り消せます。
                   </ConfirmButton>
                 </div>
@@ -257,7 +258,7 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
                 )}
                 <Form method="post">
                   <input type="hidden" name="intent" value="reopen" />
-                  <Button size="md">終了を取り消す</Button>
+                  <Button size="md" icon="undo">終了を取り消す</Button>
                 </Form>
               </div>
             )}

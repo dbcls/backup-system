@@ -116,9 +116,9 @@ const heading = (page: Page, label: string) => page.getByRole("heading", { name:
 
 async function endService(page: Page, id: string): Promise<void> {
   await open(page, `/services/${id}/settings`)
-  await page.getByRole("button", { name: "サービスを終了にする" }).click()
-  await page.getByRole("dialog", { name: "サービスを終了にしますか" }).getByRole("button", { name: "終了にする" }).click()
-  await expect(page.getByRole("status")).toContainText("サービスを終了にしました")
+  await page.getByRole("button", { name: "サービスを終了", exact: true }).click()
+  await page.getByRole("dialog", { name: "サービスを終了しますか" }).getByRole("button", { name: "終了", exact: true }).click()
+  await expect(page.getByRole("status")).toContainText("サービスを終了しました")
 }
 
 test("an owner writes links, changes their order, and the overview shows them; an address that is not HTTP is refused", async ({ browser, baseURL }) => {
@@ -126,8 +126,8 @@ test("an owner writes links, changes their order, and the overview shows them; a
   await open(page, `/services/${id}/settings`)
   const name = (row: number) => page.getByRole("textbox", { name: `名前 (${row} 行目のリンク)` })
   const url = (row: number) => page.getByRole("textbox", { name: `URL (${row} 行目のリンク)` })
-  const add = page.getByRole("button", { name: "リンクを足す" })
-  const save = page.getByRole("button", { name: "関連リンクを保存する" })
+  const add = page.getByRole("button", { name: "リンクを追加" })
+  const save = page.getByRole("button", { name: "保存", exact: true })
 
   await add.click()
   await name(1).fill("repository")
@@ -180,9 +180,9 @@ test("an owner ends a service and takes the end back, and both are on the record
   await open(page, `/services/${id}/settings`)
   await expect(heading(page, label)).toContainText("成功")
 
-  await page.getByRole("button", { name: "サービスを終了にする" }).click()
-  const dialog = page.getByRole("dialog", { name: "サービスを終了にしますか" })
-  await dialog.getByRole("button", { name: "やめる" }).click()
+  await page.getByRole("button", { name: "サービスを終了", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "サービスを終了しますか" })
+  await dialog.getByRole("button", { name: "キャンセル" }).click()
   await expect(dialog).toBeHidden()
   await page.reload()
   await expect(heading(page, label)).toContainText("成功")
@@ -199,7 +199,7 @@ test("an owner ends a service and takes the end back, and both are on the record
   await page.getByRole("button", { name: "終了を取り消す" }).click()
   await expect(page.getByRole("status")).toContainText("サービスの終了を取り消しました")
   await expect(heading(page, label)).toContainText("成功")
-  await expect(page.getByRole("button", { name: "サービスを終了にする" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "サービスを終了", exact: true })).toBeVisible()
 
   await makeAdmin(ADMIN)
   const admin = await signedIn(browser, ADMIN, baseURL)
@@ -310,7 +310,7 @@ test("a copy that differs from the plan is shown with its lines and a mark, unti
   const choice = page.getByLabel("/data/e2e/alpha のポリシー", { exact: true })
   const daily = await choice.locator("option", { hasText: /^daily \(/ }).getAttribute("value")
   await choice.selectOption(daily ?? "")
-  await page.getByRole("button", { name: "保存する", exact: true }).click()
+  await page.getByRole("button", { name: "保存", exact: true }).click()
   await page.waitForURL("**/setup")
 
   const errors = watchErrors(page)

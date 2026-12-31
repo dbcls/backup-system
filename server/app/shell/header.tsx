@@ -1,13 +1,8 @@
 import { Link, useLocation } from "react-router"
 
-import { Button, buttonClass, cn, Icon } from "~/ui"
+import { cn } from "~/ui"
 
-/** The person who is signed in, as the header shows them. */
-export interface Account {
-  name: string
-  accountName: string
-  isAdmin: boolean
-}
+import { type Account, AccountMenu, SignInCircle } from "./account-menu"
 
 interface NavItem {
   label: string
@@ -37,9 +32,6 @@ interface HeaderProps {
 /**
  * The header of every screen: the name of the application, the screens that
  * the reader may open, and who is signed in.
- *
- * Signing in and out leave the application for Keycloak, so both are requests
- * of the whole document and not client navigations.
  */
 export function Header({ account }: HeaderProps) {
   const { pathname } = useLocation()
@@ -64,24 +56,9 @@ export function Header({ account }: HeaderProps) {
           })}
         </nav>
       )}
-      <div className="ml-auto flex items-center gap-3">
-        {account === null && (
-          <a href="/auth/login" className={buttonClass("secondary", "sm")}>
-            <Icon name="user" />
-            ログイン
-          </a>
-        )}
-        {account != null && (
-          <>
-            <span className="inline-flex items-center gap-1.5 text-fs-body-sm text-ink-mid">
-              <Icon name="user" />
-              {account.accountName === "" ? account.name : `${account.name} (${account.accountName})`}
-            </span>
-            <form method="post" action="/auth/logout">
-              <Button>ログアウト</Button>
-            </form>
-          </>
-        )}
+      <div className="ml-auto flex items-center">
+        {account === null && <SignInCircle />}
+        {account != null && <AccountMenu account={account} />}
       </div>
     </header>
   )

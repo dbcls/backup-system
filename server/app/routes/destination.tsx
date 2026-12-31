@@ -149,7 +149,7 @@ export default function Destination({ loaderData, actionData }: Route.ComponentP
             <TypeTag type={place.type} />
             {destination.closed && <Tag>新しく選べない</Tag>}
           </div>
-          {isAdmin && <ButtonLink to={`/destinations/${destination.name}/edit`}>保存先を変える</ButtonLink>}
+          {isAdmin && <ButtonLink to={`/destinations/${destination.name}/edit`} icon="pencil">編集</ButtonLink>}
         </div>
         {destination.closed && (
           <div className="mt-3">
@@ -318,19 +318,19 @@ export default function Destination({ loaderData, actionData }: Route.ComponentP
               </Lead>
               <form method="post">
                 {destination.closed
-                  ? <Button name="intent" value="reopen">選べるように戻す</Button>
-                  : <Button name="intent" value="close">新しく選べなくする</Button>}
+                  ? <Button name="intent" value="reopen" icon="undo">新規の選択を再開</Button>
+                  : <Button name="intent" value="close" icon="ban">新規の選択を停止</Button>}
               </form>
             </div>
             <div className="flex flex-col items-start gap-2 border-t border-brand-soft pt-4">
               <Lead>削除できるのは、実行の結果が 1 つも届いておらず、どのサービスの調整した内容も指していない保存先だけです。名前を間違えて登録したときに使います。</Lead>
               {deletable
                 ? (
-                    <ConfirmButton label="保存先を削除する" title={`${destination.label} を削除しますか`} confirm="削除する" fields={{ intent: "delete" }}>
+                    <ConfirmButton label="保存先を削除" icon="trash" title={`${destination.label} を削除しますか`} confirm="削除" fields={{ intent: "delete" }}>
                       削除した保存先は、一覧から消えます。同じ名前で、登録し直せます。
                     </ConfirmButton>
                   )
-                : <Button kind="danger" disabled>保存先を削除する</Button>}
+                : <Button kind="danger" icon="trash" disabled>保存先を削除</Button>}
             </div>
           </div>
         </Card>
