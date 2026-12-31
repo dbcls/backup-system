@@ -2,21 +2,32 @@ import { requireAdmin } from "~/auth/actor.server"
 import { getDb } from "~/db/client.server"
 import type { EventAction } from "~/db/schema"
 import { COLUMN_LABEL, PRICE_SOURCE_LABEL, RECORDED_COLUMNS, type RecordedColumn, TIB } from "~/destinations/names"
-import { listEvents } from "~/events.server"
+import { ACTION_LABEL, EVENT_LIST_PATH, EVENT_LIST_SIZES, eventListPath, type EventListQuery, eventListQueryOf, LISTED_ACTIONS } from "~/event-list"
+import { countEvents, listEvents } from "~/events.server"
 import { formatNumber } from "~/format"
-import { Card, EmptyNotice, Instant, Lead, Mono, SectionHeading, Soft, Table, Td, Th, Tr } from "~/ui"
+import { Card, Chooser, type Condition, Conditions, EmptyNotice, Instant, Mono, Pager, RefineChoice, RefinedList, RefineGroup, SectionHeading, Table, Td, Th, toggled, Tr, useAsked } from "~/ui"
 
 import type { Route } from "./+types/events"
-
-/** The records that the page shows: the newest ones. */
-const EVENTS_SHOWN = 200
 
 /** The record of the operations, for administrators only. */
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAdmin(request)
-  const events = await listEvents(getDb(), EVENTS_SHOWN)
+  const db = getDb()
+  const query = eventListQueryOf(new URL(request.url).searchParams)
+  const counts = await countEvents(db)
+  const total = [...counts].reduce((sum, [action, count]) => query.actions.length === 0 || query.actions.includes(action) ? sum + count : sum, 0)
+  const page = Math.min(query.page, Math.max(1, Math.ceil(total / query.size)))
+  const events = await listEvents(db, { offset: (page - 1) * query.size, limit: query.size }, query.actions)
   return {
-    shown: EVENTS_SHOWN,
+    query,
+    any: counts.size > 0,
+    total,
+    page,
+    /** The kinds of operation that somebody did, and the ones that the address names. */
+    choices: LISTED_ACTIONS.flatMap((action) => {
+      const count = counts.get(action) ?? 0
+      return count > 0 || query.actions.includes(action) ? [{ action, count }] : []
+    }),
     events: events.map((one) => ({
       id: one.id,
       occurredAt: one.occurredAt.toISOString(),
@@ -73,7 +84,7 @@ function changesOf(detail: Record<string, unknown>): string[] {
       lines.push(`${COLUMN_LABEL[column]}: ${columnValue(column, before)} → ${columnValue(column, after)}`)
     }
   }
-  if (detail.descriptionChanged === true) lines.push("使い方の説明")
+  if (detail.descriptionChanged === true) lines.push("使い方")
   return lines
 }
 
@@ -103,48 +114,54 @@ function aboutOf(action: EventAction, detail: Record<string, unknown>): string[]
   }
 }
 
-const ACTION_LABEL: Record<EventAction, string> = {
-  "grant-admin": "管理者を追加",
-  "revoke-admin": "管理者を削除",
-  "register-service": "サービスを登録",
-  "add-owner": "担当者を足す",
-  "remove-owner": "担当者を外す",
-  "reissue-token": "token を発行し直す",
-  "register-destination": "保存先を登録",
-  "update-destination": "保存先を変える",
-  "close-destination": "保存先を新しく選べなくする",
-  "reopen-destination": "保存先を選べるように戻す",
-  "delete-destination": "保存先を削除",
-  "register-notification-target": "通知先を登録",
-  "delete-notification-target": "通知先を削除",
-  "end-service": "サービスを終了にする",
-  "reopen-service": "サービスの終了を取り消す",
+export function meta() {
+  return [{ title: "操作履歴 - Zuke" }]
 }
 
-export function meta() {
-  return [{ title: "操作の記録 - Zuke" }]
+function Pane({ query, choices, conditions, ask }: { query: EventListQuery, choices: { action: EventAction, count: number }[], conditions: Condition[], ask: (query: EventListQuery) => void }) {
+  return (
+    <>
+      <Conditions items={conditions} clear={eventListPath({ actions: [], size: query.size, page: 1 })} />
+      <RefineGroup label="操作">
+        {choices.map(({ action, count }) => (
+          <RefineChoice key={action} name="action" value={action} checked={query.actions.includes(action)} count={count} onChange={() => { ask({ ...query, actions: toggled(query.actions, action), page: 1 }) }}>
+            {ACTION_LABEL[action]}
+          </RefineChoice>
+        ))}
+      </RefineGroup>
+    </>
+  )
 }
 
 export default function Events({ loaderData }: Route.ComponentProps) {
-  const { events, shown } = loaderData
+  const { any, total, page, choices, events } = loaderData
+  const { shown: query, ask, busy } = useAsked(loaderData.query, { screen: EVENT_LIST_PATH, pathOf: eventListPath, queryOf: eventListQueryOf })
+  const conditions = query.actions.map((one) => ({ about: "操作", value: ACTION_LABEL[one], without: eventListPath({ ...query, actions: toggled(query.actions, one), page: 1 }) }))
+  const pages = <Pager page={page} perPage={query.size} total={total} at={(one) => eventListPath({ ...query, page: one })} />
 
   return (
     <Card>
-      <SectionHeading>操作の記録</SectionHeading>
-      <div className="mt-2">
-        <Lead>誰が見られるかと、誰が結果を送れるかと、保存先と通知先を変えた操作の記録です。</Lead>
-      </div>
-      <div className="mt-3">
-        {events.length === 0
-          ? <EmptyNotice>操作の記録はありません。</EmptyNotice>
-          : (
-              <>
-                {events.length >= shown && <p className="mb-2 text-fs-label text-ink-soft">{`新しい順に ${shown} 件を表示しています。`}</p>}
-                <Table caption="操作の記録">
+      <SectionHeading>操作履歴</SectionHeading>
+      {any
+        ? (
+            <div className="mt-3">
+              <RefinedList
+                pane={<Pane query={query} choices={choices} conditions={conditions} ask={ask} />}
+                conditions={conditions.length}
+                tools={(
+                  <>
+                    <Chooser label="表示件数" options={EVENT_LIST_SIZES.map((size) => ({ label: String(size), to: eventListPath({ ...query, size, page: 1 }), chosen: size === query.size }))} />
+                    {pages}
+                  </>
+                )}
+                pages={pages}
+                busy={busy}
+              >
+                <Table caption="操作履歴">
                   <thead>
                     <tr>
                       <Th>日時</Th>
-                      <Th>操作した人</Th>
+                      <Th>操作者</Th>
                       <Th>操作</Th>
                       <Th>対象</Th>
                       <Th>詳細</Th>
@@ -160,18 +177,16 @@ export default function Events({ loaderData }: Route.ComponentProps) {
                           {one.subject}
                           <span className="block text-fs-label break-all text-ink-soft"><Mono>{one.subjectId}</Mono></span>
                         </Td>
-                        <Td>
-                          {one.about.length === 0
-                            ? <Soft>–</Soft>
-                            : one.about.map((line) => <span key={line} className="block break-all">{line}</span>)}
-                        </Td>
+                        <Td>{one.about.map((line) => <span key={line} className="block break-all">{line}</span>)}</Td>
                       </Tr>
                     ))}
                   </tbody>
                 </Table>
-              </>
-            )}
-      </div>
+                {events.length === 0 && <EmptyNotice>条件に合う操作はありません。</EmptyNotice>}
+              </RefinedList>
+            </div>
+          )
+        : <EmptyNotice>まだありません。</EmptyNotice>}
     </Card>
   )
 }

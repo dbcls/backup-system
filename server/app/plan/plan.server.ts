@@ -200,10 +200,10 @@ function destinationProblems(registered: Registered, policies: Policy[], stored:
   return policies.flatMap((one) => {
     if (one.destination === null) return []
     const found = registered.get(one.destination)
-    if (found === undefined) return [{ policy: one.id, message: `${one.name}: 選んだ保存先は、登録されていません。別の保存先を選んでください。` }]
+    if (found === undefined) return [{ policy: one.id, message: `${one.name}: 選んだ保存先は未登録です。別の保存先を選んでください。` }]
     // A policy that was saved with a destination keeps it after the destination was closed.
     if (found.closedAt !== null && before.get(one.id) !== one.destination) {
-      return [{ policy: one.id, message: `${one.name}: ${found.label} は、新しく選べない保存先です。別の保存先を選んでください。` }]
+      return [{ policy: one.id, message: `${one.name}: ${found.label} は、新規に選択できません。別の保存先を選んでください。` }]
     }
     return []
   })
@@ -216,7 +216,7 @@ async function directoryProblems(db: Executor, scans: PlanScan[], choices: Choic
   const problems: PlanProblem[] = []
   const absent = (one: Choice): PlanProblem => ({
     directory: { host: one.host, path: one.path },
-    message: `${one.host} の ${one.path} は、scan の結果にありません。画面を読み込み直してください。`,
+    message: `${one.host} の ${one.path} は、scan 結果にありません。画面を再読み込みしてください。`,
   })
   for (const one of choices) {
     if (before.has(directoryKey(one.host, one.path))) continue
@@ -296,7 +296,7 @@ export async function savePlan(db: Db, by: { accountName: string }, serviceId: s
     const ids = new Map(draft.policies.map((one) => [one.id, UUID.test(one.id) && known.has(one.id.toLowerCase()) ? one.id.toLowerCase() : randomUUID()]))
     // Two ids of a draft that differ only in their case are the id of one stored policy.
     if (new Set(ids.values()).size < ids.size) {
-      return { saved: false, stale: false, problems: [{ message: "ポリシーを読めませんでした。画面を読み込み直してください。" }] }
+      return { saved: false, stale: false, problems: [{ message: "ポリシーを読めませんでした。画面を再読み込みしてください。" }] }
     }
     const names = sourceNames(scans, choices, stored)
 

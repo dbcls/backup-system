@@ -53,7 +53,7 @@ interface StatusTagProps {
 /** A status as a colored chip: its mark and its name. */
 export function StatusTag({ tone, mark, children }: StatusTagProps) {
   return (
-    <span className={cn("inline-flex h-5.5 items-center gap-1 rounded-tag border px-2 text-fs-label leading-none font-semibold whitespace-nowrap", TONE[tone])}>
+    <span className={cn("inline-flex h-5 items-center gap-1 rounded-tag border px-1.75 text-fs-label leading-none font-semibold whitespace-nowrap", TONE[tone])}>
       <svg viewBox="0 0 12 12" aria-hidden="true" className="inline-block size-[0.9em] shrink-0">{MARKS[mark]}</svg>
       <span className="text-trim-cap">{children}</span>
     </span>

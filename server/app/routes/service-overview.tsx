@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { Fragment } from "react"
 import { Link } from "react-router"
 
 import type { Executor } from "~/db/client.server"
@@ -6,54 +6,71 @@ import type { Executor } from "~/db/client.server"
 import { getDb } from "~/db/client.server"
 import { destinationLabels } from "~/destinations/destinations.server"
 import { DestinationName } from "~/destinations/views"
-import type { ActualChange } from "~/estimate/actual"
-import { actualChanges } from "~/estimate/actual.server"
-import { durationSeconds, formatDay, formatDuration, formatNumber, formatSignedSize, formatSize, snapshotInstant } from "~/format"
+import { durationSeconds, formatDay, formatDays, formatInterval, formatNumber, formatSignedSize, formatSize, snapshotInstant } from "~/format"
 import { type PairEstimate, planOverview } from "~/plan/overview.server"
 import { seenService } from "~/services/access.server"
 import { runLineView } from "~/services/run-lines.server"
-import { RunLinesTable } from "~/services/run-views"
+import { problemOf, RunLinesTable } from "~/services/run-views"
 import { lateRunOf, linksOf } from "~/services/services.server"
-import { sizeLines } from "~/services/size-lines"
+import { type PlannedPair, sizeLines } from "~/services/size-lines"
 import { dailyGrowth, dailySizes, dayOf, dayText, GROWTH_DAYS, SIZE_PERIODS, type SizePeriod, sizePeriodOf, startOfDay } from "~/services/sizes"
 import { pairGrowths, sizePoints } from "~/services/sizes.server"
-import { runsOf, summariesOf } from "~/services/state.server"
+import { failedFilesOf, runsOf, summariesOf } from "~/services/state.server"
 import type { PolicyRow } from "~/services/status"
 import { RunStatusTag } from "~/services/status-view"
-import { Callout, Card, cn, Dash, EmptyNotice, ExternalLink, Icon, Instant, LineChart, Mono, SectionHeading, sizeScale, Soft, Table, Tag, Td, TextLink, Th, Tr } from "~/ui"
+import { ArrowLink, ButtonLink, Callout, Card, cn, ExternalLink, Instant, LineChart, Mono, NoteRow, SectionHeading, type Series, sizeScale, Swatch, Table, Tag, Td, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/service-overview"
 
 /** The runs that the overview lists. The history has them all. */
-const RUNS_SHOWN = 10
+const RUNS_SHOWN = 5
 
-function policyView(row: PolicyRow, labels: Map<string, string>, estimates: PairEstimate[], actual: ActualChange[]) {
+interface Known {
+  labels: Map<string, string>
+  estimates: PairEstimate[]
+  planned: PlannedPair[]
+  /** How many files each run could not copy, by its id. */
+  failedFiles: Map<string, number>
+}
+
+function policyView(row: PolicyRow, { labels, estimates, planned, failedFiles }: Known) {
+  const series: Series = planned.find((one) => one.host === row.host && one.policy === row.policy)?.slot ?? "left"
   // A policy that the plan does not have, or that copies no directory of the host, has no estimate.
   const estimate = estimates.find((one) => one.host === row.host && one.policy === row.policy)
+  const totalBytes = row.sized === null ? null : row.sized.currentBytes + row.sized.historyBytes
   return {
     host: row.host,
     policy: row.policy,
+    /** The color that the policy has in the figure of the sizes. */
+    series,
     inConfig: row.inConfig,
     every: row.every,
     keepSnapshots: row.keepSnapshots,
     destination: row.destination === null ? null : { name: row.destination, label: labels.get(row.destination) ?? null },
     running: row.running === null ? null : { id: row.running.id },
-    finished: row.finished === null ? null : { id: row.finished.id, status: row.finished.status, reason: row.finished.reason },
+    finished: row.finished === null ? null : { id: row.finished.id, status: row.finished.status, problem: problemOf(row.finished.reason, failedFiles.get(row.finished.id) ?? null) },
     restorableAt: row.restorableAt?.toISOString() ?? null,
-    snapshots: row.sized === null || row.sized.snapshotsCount === null
-      ? null
-      : { count: row.sized.snapshotsCount, oldest: row.sized.snapshotsOldest, newest: row.sized.snapshotsNewest },
-    totalBytes: row.sized === null ? null : row.sized.currentBytes + row.sized.historyBytes,
-    dailyBytes: actual.find((one) => one.host === row.host && one.policy === row.policy)?.dailyBytes ?? null,
-    estimate: estimate === undefined ? null : { totalBytes: estimate.totalBytes, dailyBytes: estimate.dailyBytes, partial: estimate.partial },
+    snapshots: row.sized?.snapshotsCount == null ? null : { oldest: row.sized.snapshotsOldest, newest: row.sized.snapshotsNewest },
+    totalBytes,
+    // An estimate that leaves a directory out is lower than what the policy copies, and says nothing here.
+    overEstimate: estimate !== undefined && !estimate.partial && totalBytes !== null && totalBytes > estimate.totalBytes ? estimate.totalBytes : null,
   }
+}
+
+/** The policies of the plan come first, in the order that the screen of the policies has them. */
+function inPlanOrder(rows: PolicyRow[], planned: PlannedPair[]): PolicyRow[] {
+  const place = (row: PolicyRow) => {
+    const found = planned.findIndex((one) => one.host === row.host && one.policy === row.policy)
+    return found === -1 ? planned.length : found
+  }
+  return [...rows].sort((a, b) => place(a) - place(b))
 }
 
 /**
  * The sizes of the service over the days of the period that ends today, as
  * the lines of the figure. Null when no run said a size by then.
  */
-async function sizesOf(db: Executor, serviceId: string, period: SizePeriod, planned: Parameters<typeof sizeLines>[1], now: Date) {
+async function sizesOf(db: Executor, serviceId: string, period: SizePeriod, planned: PlannedPair[], now: Date) {
   const today = dayOf(now)
   const firstDay = today - period + 1
   const sizes = dailySizes(await sizePoints(db, serviceId, startOfDay(firstDay)), today, period)
@@ -77,20 +94,21 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const db = getDb()
   const now = new Date()
   const period = sizePeriodOf(new URL(request.url).searchParams.get("days"))
-  const [summaries, runs, labels, plan, actual, growths, links, late] = await Promise.all([
+  const [summaries, runs, labels, plan, growths, links, late] = await Promise.all([
     summariesOf(db, [service]),
     runsOf(db, service.id, { offset: 0, limit: RUNS_SHOWN }),
     destinationLabels(db),
     planOverview(db, service.id),
-    actualChanges(db, service.id, now),
     pairGrowths(db, [service.id], now),
     linksOf(db, service.id),
     service.endedAt === null ? null : lateRunOf(db, service.id),
   ])
   const summary = summaries.get(service.id)
+  const failedFiles = await failedFilesOf(db, (summary?.rows ?? []).flatMap((row) => row.finished?.status === "partial" ? [row.finished.id] : []))
   return {
+    now: now.toISOString(),
     service: { id: service.id, backup: service.backup, mine: service.mine },
-    policies: (summary?.rows ?? []).map((row) => policyView(row, labels, plan.estimates, actual)),
+    policies: inPlanOrder(summary?.rows ?? [], plan.pairs).map((row) => policyView(row, { labels, estimates: plan.estimates, planned: plan.pairs, failedFiles })),
     sizes: {
       period,
       totalBytes: summary?.totalBytes ?? null,
@@ -129,254 +147,218 @@ function Periods({ shown }: { shown: SizePeriod }) {
   )
 }
 
-/** A number of the service over its figure, with what it is. */
-function Figure({ name, children }: { name: string, children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-fs-label text-ink-soft">{name}</dt>
-      <dd className="text-fs-h2 leading-tight font-bold text-ink">{children}</dd>
-    </div>
-  )
-}
-
-/** The interval of a policy as the configuration file writes it (`1d`), in words. A text that is no duration is shown as it is. */
-function Every({ text }: { text: string | null }) {
-  if (text === null) return <Dash />
-  const seconds = durationSeconds(text)
-  return seconds === null ? <Mono>{text}</Mono> : <>{formatDuration(seconds)}</>
-}
-
-/** How many snapshots a policy keeps, and for how long: the interval times the number. */
-function Kept({ every, keep }: { every: string | null, keep: number | null }) {
-  if (keep === null) return <Dash />
+/** How often a policy runs, and how many snapshots it keeps: `毎日 / 30 世代`. An interval that is no duration is shown as the host wrote it. */
+function Rhythm({ every, keep }: { every: string | null, keep: number | null }) {
   const seconds = every === null ? null : durationSeconds(every)
   return (
     <>
-      {`${formatNumber(keep)} 個`}
-      {seconds !== null && <Soft>{` (${formatDuration(seconds * keep)})`}</Soft>}
+      {seconds === null ? every !== null && <Mono>{every}</Mono> : formatInterval(seconds)}
+      {every !== null && keep !== null && " / "}
+      {keep !== null && `${formatNumber(keep)} 世代`}
     </>
   )
 }
 
-function SnapshotTime({ name }: { name: string | null }) {
-  const iso = name === null ? null : snapshotInstant(name)
-  return iso === null ? <Mono>{name ?? "–"}</Mono> : <Instant iso={iso} />
+/** The days that a policy can restore, from its oldest snapshot to its newest. A name that says no time is shown as it is. */
+function Restorable({ oldest, newest, now }: { oldest: string | null, newest: string | null, now: string }) {
+  if (oldest === null || newest === null) return null
+  const [first, last] = [snapshotInstant(oldest), snapshotInstant(newest)]
+  return first === null || last === null ? <Mono>{`${oldest} 〜 ${newest}`}</Mono> : <span className="tabular-nums">{formatDays(first, last, now)}</span>
 }
 
-/**
- * The estimate of the plan under a value that the runs measured. A measured
- * value over it is said to be over it: the estimate is on the high side, so
- * the plan no longer says what the policy holds.
- */
-function Estimated({ bytes, measured, partial }: { bytes: number, measured: number | null, partial: boolean }) {
+type Overview = Route.ComponentProps["loaderData"]
+
+const COLUMNS = 8
+
+/** The state of each pair of a host and a policy. What went wrong is under its row. */
+function Policies({ policies, under, now, colored }: { policies: Overview["policies"], under: string, now: string, colored: boolean }) {
   return (
-    <span className="mt-0.5 block text-fs-label text-ink-soft">
-      {`見積もり ${formatSize(Math.round(bytes))}`}
-      {/* The notes are sentences: they wrap, and do not make the column of the numbers as wide as they are. */}
-      {partial && <span className="ml-auto block w-28 whitespace-normal">scan の結果に無い directory を除く</span>}
-      {!partial && measured !== null && measured > bytes && (
-        <span className="mt-0.5 flex items-center justify-end gap-1 text-critical-fg">
-          <Icon name="triangle-alert" />
-          超えている
-        </span>
+    <Card>
+      <SectionHeading>ポリシー</SectionHeading>
+      <div className="mt-3.5">
+        <Table caption="ポリシー">
+          <thead>
+            <tr>
+              <Th>ポリシー</Th>
+              <Th>ホスト</Th>
+              <Th>最後の結果</Th>
+              <Th>最終成功</Th>
+              <Th>頻度 / 保持数</Th>
+              <Th>保存先</Th>
+              <Th>復元できる期間</Th>
+              <Th align="right">サイズ</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {policies.map((one) => {
+              const problem = one.finished?.problem ?? null
+              return (
+                <Fragment key={`${one.host}\n${one.policy}`}>
+                  <Tr joined={problem !== null || one.overEstimate !== null}>
+                    <Td>
+                      <span className="flex min-h-5.5 flex-wrap items-center gap-1.5 font-semibold">
+                        {colored && <Swatch series={one.series} />}
+                        <span className="text-trim-cap">{one.policy}</span>
+                        {!one.inConfig && <Tag>現在の設定に無い</Tag>}
+                      </span>
+                    </Td>
+                    <Td nowrap>{one.host}</Td>
+                    <Td nowrap>
+                      <span className="flex items-center gap-1.5">
+                        {one.finished !== null && (
+                          <Link to={`${under}/runs/${one.finished.id}`} className="rounded-tag"><RunStatusTag status={one.finished.status} /></Link>
+                        )}
+                        {one.running !== null && (
+                          <Link to={`${under}/runs/${one.running.id}`} className="rounded-tag"><RunStatusTag status="running" /></Link>
+                        )}
+                      </span>
+                    </Td>
+                    <Td nowrap>{one.restorableAt !== null && <Instant iso={one.restorableAt} />}</Td>
+                    <Td nowrap><Rhythm every={one.every} keep={one.keepSnapshots} /></Td>
+                    <Td>{one.destination !== null && <DestinationName name={one.destination.name} label={one.destination.label} />}</Td>
+                    <Td nowrap>{one.snapshots !== null && <Restorable oldest={one.snapshots.oldest} newest={one.snapshots.newest} now={now} />}</Td>
+                    <Td align="right">{one.totalBytes !== null && formatSize(one.totalBytes)}</Td>
+                  </Tr>
+                  {problem !== null && <NoteRow span={COLUMNS} tone={one.finished?.status === "partial" ? "warn" : "critical"} joined={one.overEstimate !== null}>{problem}</NoteRow>}
+                  {one.overEstimate !== null && <NoteRow span={COLUMNS} tone="warn">{`サイズが、見積もりの ${formatSize(Math.round(one.overEstimate))} を超えています。`}</NoteRow>}
+                </Fragment>
+              )
+            })}
+          </tbody>
+        </Table>
+      </div>
+    </Card>
+  )
+}
+
+function Trend({ sizes }: { sizes: Overview["sizes"] }) {
+  if (sizes.figure === null) return null
+  const total = sizes.totalBytes === null ? [] : [`合計 ${formatSize(sizes.totalBytes)}`]
+  const growth = sizes.growthBytes === null ? [] : [`直近 ${GROWTH_DAYS} 日で ${formatSignedSize(sizes.growthBytes)}/日`]
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+          <SectionHeading>サイズの推移</SectionHeading>
+          <span className="text-fs-body-sm text-ink-soft">{[...total, ...growth].join("、")}</span>
+        </div>
+        <Periods shown={sizes.period} />
+      </div>
+      <div className="mt-3">
+        <LineChart
+          label={`サイズの推移 (直近 ${PERIOD_LABEL[sizes.period]})`}
+          positions={sizes.figure.days}
+          // A period of a year or more has the same day twice.
+          onAxis={sizes.period < 365 ? (day) => day.slice(5) : undefined}
+          positionName="日"
+          lines={sizes.figure.lines}
+          top={sizes.figure.scale.top}
+          ticks={sizes.figure.scale.ticks}
+          format={formatSize}
+        />
+      </div>
+    </Card>
+  )
+}
+
+const ITEM = "flex flex-wrap items-center gap-2 border-b border-brand-soft py-2 first:pt-0 last:border-b-0 last:pb-0"
+
+function Links({ links, settings }: { links: Overview["links"], settings: string | null }) {
+  return (
+    <section>
+      <SectionHeading>関連リンク</SectionHeading>
+      {links.length > 0 && (
+        <ul className="mt-3 text-fs-body-sm">
+          {/* An owner can save the same link twice: the place tells the two apart. */}
+          {links.map((link, index) => <li key={`${index}\n${link.name}\n${link.url}`} className={ITEM}><ExternalLink href={link.url}>{link.name}</ExternalLink></li>)}
+        </ul>
       )}
-    </span>
+      {links.length === 0 && (
+        <div className="mt-3 text-fs-body-sm text-ink-soft">{settings === null ? "なし" : <ButtonLink to={settings} icon="plus">リンクを追加</ButtonLink>}</div>
+      )}
+    </section>
+  )
+}
+
+function Owners({ owners }: { owners: Overview["owners"] }) {
+  return (
+    <section>
+      <SectionHeading>担当者</SectionHeading>
+      <ul className="mt-3 text-fs-body-sm">
+        {owners.map((owner) => (
+          <li key={owner.accountName} className={ITEM}>
+            {owner.accountName}
+            {!owner.signedIn && <Tag>未ログイン</Tag>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function RecentRuns({ serviceId, under, runs, late }: { serviceId: string, under: string, runs: Overview["runs"], late: Overview["late"] }) {
+  return (
+    <Card>
+      <div className="flex items-center justify-between gap-4">
+        <SectionHeading>直近の実行</SectionHeading>
+        <ArrowLink to={`${under}/runs`}>実行履歴</ArrowLink>
+      </div>
+      {late !== null && (
+        <div className="mt-3.5">
+          <Callout tone="warn">
+            {`終了後も、ホスト ${late.host} で実行されています (最後は `}
+            <Instant iso={late.startedAt} />
+            )。crontab に zuke の行が残っていないか、確認してください。
+          </Callout>
+        </div>
+      )}
+      <div className="mt-3.5"><RunLinesTable caption="直近の実行" serviceId={serviceId} runs={runs} columns="recent" /></div>
+    </Card>
   )
 }
 
 export default function ServiceOverview({ loaderData }: Route.ComponentProps) {
-  const { service, policies, sizes, runs, late, links, owners } = loaderData
+  const { service, policies, sizes, runs, late, links, owners, now } = loaderData
   const under = `/services/${service.id}`
+  const settings = service.mine ? `${under}/settings` : null
+  // A figure of one line has no color to look up.
+  const colored = (sizes.figure?.lines.length ?? 0) > 1
 
   return (
     <>
-      {!service.backup && <Callout>このサービスは、backup しないサービスとして登録されています。</Callout>}
-
       {service.backup && policies.length === 0 && (
-        <Callout>
-          実行の結果は、まだ届いていません。
-          {service.mine && (
-            <>
-              <TextLink to={`${under}/setup`}>ホストへの導入</TextLink>
-              の手順で、ホストに zuke を導入します。
-            </>
-          )}
-        </Callout>
-      )}
-
-      {policies.length > 0 && (
         <Card>
-          <SectionHeading>ポリシーごとの状況</SectionHeading>
-          <div className="mt-3">
-            <Table caption="ポリシーごとの状況">
-              <thead>
-                <tr>
-                  <Th>ホスト</Th>
-                  <Th>ポリシー</Th>
-                  <Th>写す間隔</Th>
-                  <Th>残す数</Th>
-                  <Th>保存先</Th>
-                  <Th>最後の結果</Th>
-                  <Th>最後に成功した時刻</Th>
-                  <Th>残している時点</Th>
-                  <Th align="right">合計の大きさ</Th>
-                  <Th align="right">1 日に変わる量</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {policies.map((one) => (
-                  <Tr key={`${one.host}\n${one.policy}`}>
-                    <Td nowrap><Mono>{one.host}</Mono></Td>
-                    <Td nowrap>
-                      <span className="flex flex-col items-start gap-1">
-                        <Mono>{one.policy}</Mono>
-                        {!one.inConfig && <Tag>実行の設定に無い</Tag>}
-                      </span>
-                    </Td>
-                    <Td nowrap><Every text={one.every} /></Td>
-                    <Td nowrap><Kept every={one.every} keep={one.keepSnapshots} /></Td>
-                    <Td>{one.destination === null ? <Dash /> : <DestinationName name={one.destination.name} label={one.destination.label} />}</Td>
-                    <Td>
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        {one.finished !== null && (
-                          <Link to={`${under}/runs/${one.finished.id}`} className="rounded-tag">
-                            <RunStatusTag status={one.finished.status} />
-                          </Link>
-                        )}
-                        {one.running !== null && (
-                          <Link to={`${under}/runs/${one.running.id}`} className="rounded-tag">
-                            <RunStatusTag status="running" />
-                          </Link>
-                        )}
-                        {one.finished === null && one.running === null && <Dash />}
-                      </span>
-                      {one.finished?.reason != null && (
-                        <span className="mt-1 line-clamp-2 block text-fs-label break-all text-ink-soft">{one.finished.reason}</span>
-                      )}
-                    </Td>
-                    <Td nowrap><Instant iso={one.restorableAt} /></Td>
-                    <Td nowrap>
-                      {one.snapshots === null
-                        ? <Dash />
-                        : (
-                            <>
-                              {`${formatNumber(one.snapshots.count)} 個`}
-                              {/* On two lines: the table has ten columns, and the two times on one line make it wider than the card. */}
-                              <span className="mt-0.5 block text-ink-soft">
-                                <SnapshotTime name={one.snapshots.oldest} />
-                                {" 〜"}
-                              </span>
-                              <span className="block text-ink-soft"><SnapshotTime name={one.snapshots.newest} /></span>
-                            </>
-                          )}
-                    </Td>
-                    <Td align="right">
-                      {one.totalBytes === null ? <Dash /> : formatSize(one.totalBytes)}
-                      {one.estimate !== null && <Estimated bytes={one.estimate.totalBytes} measured={one.totalBytes} partial={one.estimate.partial} />}
-                    </Td>
-                    <Td align="right">
-                      {one.dailyBytes === null ? <Dash /> : formatSize(Math.round(one.dailyBytes))}
-                      {one.estimate !== null && <Estimated bytes={one.estimate.dailyBytes} measured={one.dailyBytes} partial={one.estimate.partial} />}
-                    </Td>
-                  </Tr>
-                ))}
-              </tbody>
-            </Table>
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-fs-body-sm text-ink-mid">まだ実行されていません。</p>
+            {service.mine && <ButtonLink to={`${under}/setup`} kind="primary" size="md" icon="arrow-right">導入の手順へ進む</ButtonLink>}
           </div>
         </Card>
       )}
 
-      {sizes.figure !== null && (
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <SectionHeading>合計の大きさの移り変わり</SectionHeading>
-            <Periods shown={sizes.period} />
-          </div>
-          <dl className="mt-3 flex flex-wrap gap-x-10 gap-y-2">
-            <Figure name="合計の大きさ">{sizes.totalBytes === null ? <Dash /> : formatSize(sizes.totalBytes)}</Figure>
-            <Figure name={`1 日に増える量 (直近 ${GROWTH_DAYS} 日)`}>{sizes.growthBytes === null ? <Dash /> : formatSignedSize(sizes.growthBytes)}</Figure>
-          </dl>
-          <div className="mt-3">
-            <LineChart
-              label={`合計の大きさの移り変わり (直近 ${PERIOD_LABEL[sizes.period]})`}
-              positions={sizes.figure.days}
-              positionName="日"
-              lines={sizes.figure.lines}
-              top={sizes.figure.scale.top}
-              ticks={sizes.figure.scale.ticks}
-              format={formatSize}
-            />
-          </div>
-        </Card>
-      )}
+      {policies.length > 0 && <Policies policies={policies} under={under} now={now} colored={colored} />}
 
-      <div className="grid grid-cols-3 items-start gap-4">
-        {service.backup && (
-          <div className="col-span-2">
+      {sizes.figure === null
+        ? (
             <Card>
-              <div className="flex items-center justify-between gap-4">
-                <SectionHeading>直近の実行</SectionHeading>
-                {runs.length > 0 && <span className="text-fs-body-sm"><TextLink to={`${under}/runs`}>全ての実行を見る</TextLink></span>}
-              </div>
-              {late !== null && (
-                <div className="mt-3">
-                  <Callout tone="warn">
-                    {"サービスを終了にした後に、実行が届いています (最後は、ホスト "}
-                    <Mono>{late.host}</Mono>
-                    {" が "}
-                    <Instant iso={late.startedAt} />
-                    {" に始めた実行)。ホストの crontab に zuke の行が残っているときは、消してください。"}
-                  </Callout>
-                </div>
-              )}
-              <div className="mt-3">
-                {runs.length === 0
-                  ? <EmptyNotice>実行の結果は、まだ届いていません。</EmptyNotice>
-                  : <RunLinesTable caption="直近の実行" serviceId={service.id} runs={runs} columns="recent" />}
+              <div className="grid grid-cols-2 items-start gap-6">
+                <Links links={links} settings={settings} />
+                <Owners owners={owners} />
               </div>
             </Card>
-          </div>
-        )}
-        <div className="flex flex-col gap-4">
-          <Card>
-            <SectionHeading>関連リンク</SectionHeading>
-            {links.length === 0
-              ? (
-                  <EmptyNotice>
-                    関連リンクは、まだありません。
-                    {service.mine && (
-                      <>
-                        <TextLink to={`${under}/settings`}>設定</TextLink>
-                        で書きます。
-                      </>
-                    )}
-                  </EmptyNotice>
-                )
-              : (
-                  <ul className="mt-3">
-                    {links.map((link, index) => (
-                      // An owner can save the same link twice: the place tells the two apart.
-                      <li key={`${index}\n${link.name}\n${link.url}`} className="flex flex-col gap-0.5 border-b border-brand-soft py-2 text-fs-body-sm last:border-b-0">
-                        <span className="font-semibold"><ExternalLink href={link.url}>{link.name}</ExternalLink></span>
-                        <span className="text-fs-label break-all text-ink-soft"><Mono>{link.url}</Mono></span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-          </Card>
-          <Card>
-            <SectionHeading>担当者</SectionHeading>
-            <ul className="mt-3">
-              {owners.map((owner) => (
-                <li key={owner.accountName} className="flex flex-wrap items-center gap-2 border-b border-brand-soft py-2 text-fs-body-sm last:border-b-0">
-                  <Mono>{owner.accountName}</Mono>
-                  {!owner.signedIn && <Tag>まだログインしていません</Tag>}
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </div>
-      </div>
+          )
+        : (
+            <div className="grid items-stretch gap-4 lg:grid-cols-aside">
+              <Trend sizes={sizes} />
+              <Card>
+                <div className="flex flex-col gap-6">
+                  <Links links={links} settings={settings} />
+                  <Owners owners={owners} />
+                </div>
+              </Card>
+            </div>
+          )}
+
+      {runs.length > 0 && <RecentRuns serviceId={service.id} under={under} runs={runs} late={late} />}
     </>
   )
 }

@@ -5,7 +5,7 @@ import { emptyDatabase } from "~/db/_empty.server"
 import { runIdOf, storeTestRun } from "~/db/_runs.server"
 import { seedService } from "~/db/_seed.server"
 
-import { configCopiesOf, countRuns, currentPolicies, findRun, HOSTS_READ, pairRuns, POLICIES_READ, runsOf, summariesOf } from "./state.server"
+import { configCopiesOf, currentPolicies, failedFilesOf, findRun, HOSTS_READ, pairRuns, POLICIES_READ, runGroups, runsOf, summariesOf } from "./state.server"
 
 /** What the screens read of the runs and of the copies of the configuration files, against the test database. */
 const db = getDb()
@@ -176,6 +176,18 @@ describe("summariesOf", () => {
   })
 })
 
+describe("failedFilesOf", () => {
+  it("adds up the files that a run could not copy, and leaves out a run that said nothing of them", async () => {
+    const service = await seedService()
+    await storeTestRun(service.id, { minute: 1, status: "partial" })
+    await storeTestRun(service.id, { minute: 2, status: "success" })
+    await storeTestRun(service.id, { minute: 3, status: "failure" })
+
+    expect(await failedFilesOf(db, [1, 2, 3].map(runIdOf))).toStrictEqual(new Map([[runIdOf(1), 1], [runIdOf(2), 0]]))
+    expect(await failedFilesOf(db, [])).toStrictEqual(new Map())
+  })
+})
+
 describe("runsOf", () => {
   it("returns the runs newest first, a page at a time, with the count of them all", async () => {
     const service = await seedService()
@@ -186,7 +198,7 @@ describe("runsOf", () => {
     expect((await runsOf(db, service.id, { offset: 0, limit: 2 })).map((one) => one.sentBytes)).toStrictEqual([5, 4])
     expect((await runsOf(db, service.id, { offset: 4, limit: 2 })).map((one) => one.sentBytes)).toStrictEqual([1])
     expect(await runsOf(db, service.id, { offset: 5, limit: 2 })).toStrictEqual([])
-    expect(await countRuns(db, service.id)).toBe(5)
+    expect(await runGroups(db, service.id)).toStrictEqual([{ host: "host-a", policy: "daily", status: "success", count: 5 }])
   })
 
   it("marks a run with no result as stopped once a later run of the same host and policy exists", async () => {
@@ -204,6 +216,41 @@ describe("runsOf", () => {
     await storeTestRun(service.id, { minute: 5, status: "running" })
 
     expect(await stopped()).toMatchObject({ [runIdOf(1)]: true, [runIdOf(5)]: false })
+  })
+
+  it("keeps to the results, the policies and the hosts that are asked for", async () => {
+    const service = await seedService()
+    await storeTestRun(service.id, { minute: 1, status: "running" })
+    await storeTestRun(service.id, { minute: 2, status: "success" })
+    await storeTestRun(service.id, { minute: 3, status: "failure", policy: "weekly" })
+    await storeTestRun(service.id, { minute: 4, status: "running", host: "host-b" })
+    const found = async (only: Parameters<typeof runsOf>[3]) => (await runsOf(db, service.id, { offset: 0, limit: 10 }, only)).map((one) => one.id)
+
+    // A run that a later one followed is a stopped one, and not one that is going on.
+    expect(await found({ statuses: ["running"] })).toStrictEqual([runIdOf(4)])
+    expect(await found({ statuses: ["stopped"] })).toStrictEqual([runIdOf(1)])
+    expect(await found({ statuses: ["failure", "stopped"] })).toStrictEqual([runIdOf(3), runIdOf(1)])
+    expect(await found({ policies: ["daily"], hosts: ["host-a"] })).toStrictEqual([runIdOf(2), runIdOf(1)])
+    expect(await found({ policies: ["weekly"], hosts: ["host-b"] })).toStrictEqual([])
+    expect(await found({ statuses: [], policies: [], hosts: [] })).toHaveLength(4)
+  })
+
+  it("has as many runs in the groups as each condition lists", async () => {
+    const service = await seedService()
+    await storeTestRun(service.id, { minute: 1, status: "running" })
+    await storeTestRun(service.id, { minute: 2, status: "success" })
+    await storeTestRun(service.id, { minute: 3, status: "success" })
+    await storeTestRun(service.id, { minute: 4, status: "running", host: "host-b" })
+    await storeTestRun((await seedService("another")).id, { minute: 9, status: "failure" })
+
+    const groups = await runGroups(db, service.id)
+
+    expect(groups).toHaveLength(3)
+    for (const group of groups) {
+      const listed = await runsOf(db, service.id, { offset: 0, limit: 10 }, { statuses: [group.status], policies: [group.policy], hosts: [group.host] })
+      expect(listed).toHaveLength(group.count)
+    }
+    expect(await runGroups(db, (await seedService("silent")).id)).toStrictEqual([])
   })
 
   it("does not mark a run that has its result", async () => {

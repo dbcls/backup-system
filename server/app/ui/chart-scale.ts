@@ -77,3 +77,29 @@ export function labelledPositions(count: number, most: number): number[] {
   const gaps = Math.max(1, most - 1)
   return [...new Set(Array.from({ length: gaps + 1 }, (_, index) => Math.round((count - 1) * index / gaps)))]
 }
+
+/**
+ * Moves texts that stand at `places` apart, so that two neighbors are `gap`
+ * or more from each other. Each text stays in the order of its place, near
+ * it, and between `least` and `most`. When the room is too short for all of
+ * them, they are spread over it evenly.
+ */
+export function spreadApart(places: number[], gap: number, least: number, most: number): number[] {
+  const order = places.map((_, index) => index).sort((a, b) => (places[a] ?? 0) - (places[b] ?? 0) || a - b)
+  const step = Math.min(gap, order.length > 1 ? (most - least) / (order.length - 1) : gap)
+  const moved = [...places]
+  let next = least
+  for (const index of order) {
+    const place = Math.max(next, places[index] ?? 0)
+    moved[index] = place
+    next = place + step
+  }
+  // What was pushed over the end is pushed back from it.
+  let last = most
+  for (const index of order.reverse()) {
+    const place = Math.min(last, moved[index] ?? 0)
+    moved[index] = place
+    last = place - step
+  }
+  return moved
+}

@@ -3,17 +3,20 @@ import type { ReactNode } from "react"
 import { formatSize } from "~/format"
 import { RUN_STATUS, RunStatusTag, SERVICE_STATUS, ServiceStatusTag } from "~/services/status-view"
 import {
-  Breadcrumb,
+  ArrowLink,
   Button,
   ButtonLink,
   Callout,
   Card,
   CellInput,
   CellSelect,
+  Check,
   Choice,
   ChoiceGroup,
+  Chooser,
   cn,
   CodeBlock,
+  Conditions,
   ConfirmButton,
   Dash,
   DiffBlock,
@@ -28,10 +31,14 @@ import {
   LineChart,
   Meter,
   Mono,
+  NoteRow,
   Page,
   PageHeading,
   Pager,
   PartsMeter,
+  RefineChoice,
+  RefinedList,
+  RefineGroup,
   SectionHeading,
   SelectField,
   sizeScale,
@@ -97,9 +104,9 @@ const COLORS: { group: string, tokens: { name: string, swatch: string, use: stri
 ]
 
 const TYPE: { name: string, sample: string, className: string }[] = [
-  { name: "fs-h1 28px bold", sample: "サービスの一覧", className: "text-fs-h1 leading-tight font-bold tracking-h1" },
-  { name: "fs-h2 18px bold", sample: "実行の履歴", className: "text-fs-h2 leading-tight font-bold" },
-  { name: "fs-body 14px", sample: "担当者は、どの directory を、どの間隔で写すかを調整します。", className: "text-fs-body" },
+  { name: "fs-h1 28px bold", sample: "Services", className: "text-fs-h1 leading-tight font-bold tracking-h1" },
+  { name: "fs-h2 18px bold", sample: "実行履歴", className: "text-fs-h2 leading-tight font-bold" },
+  { name: "fs-body 14px", sample: "directory ごとに、頻度、保持数、保存先を選びます。", className: "text-fs-body" },
   { name: "fs-body-sm 13px", sample: "表の中の文字、Card の中の説明の文。", className: "text-fs-body-sm" },
   { name: "fs-label 12px", sample: "列の見出し、時刻、hint", className: "text-fs-label text-ink-soft" },
   { name: "fs-micro 11px", sample: "小さい Tag", className: "text-fs-micro" },
@@ -127,7 +134,7 @@ const SAMPLE_POLICIES = [
   { key: "daily", name: "daily", of: 1, values: SAMPLE_DAYS.map((_, day) => (2.2 + day * 0.012) * SAMPLE_TIB) },
   // A policy that an owner added on the eleventh day.
   { key: "weekly", name: "weekly", of: 2, values: SAMPLE_DAYS.map((_, day) => day < 10 ? null : (1.4 + Math.floor((day - 10) / 7) * 0.05) * SAMPLE_TIB) },
-  { key: "unplanned", name: "調整した内容に無いポリシー", of: "left" as const, values: SAMPLE_DAYS.map(() => 0.6 * SAMPLE_TIB) },
+  { key: "unplanned", name: "その他のポリシー", of: "left" as const, values: SAMPLE_DAYS.map(() => 0.6 * SAMPLE_TIB) },
 ]
 const SAMPLE_LINES = [
   { key: "total", name: "合計", of: "total" as const, values: SAMPLE_DAYS.map((_, day) => SAMPLE_POLICIES.reduce((sum, line) => sum + (line.values[day] ?? 0), 0)) },
@@ -159,7 +166,10 @@ function Sample({ name, children }: { name: string, children: ReactNode }) {
 export default function Design() {
   return (
     <Page>
-      <Breadcrumb items={[{ label: "サービス", to: "/" }, { label: "見た目の見本" }]} />
+      <div className="flex gap-6">
+        <ArrowLink back to="/">Services</ArrowLink>
+        <ArrowLink to="/destinations">Destinations</ArrowLink>
+      </div>
       <Card padding="none">
         <div className="px-6 pt-6">
           <PageHeading>見た目の見本</PageHeading>
@@ -193,7 +203,7 @@ export default function Design() {
         </div>
       </Part>
 
-      <Part title="文字" lead="日本語は Noto Sans JP、等幅は IBM Plex Mono です。大きさは 6 段です。">
+      <Part title="文字" lead="日本語は Noto Sans JP、等幅は IBM Plex Mono です。サイズは 6 段階です。">
         <div className="flex flex-col gap-3">
           {TYPE.map((one) => (
             <div key={one.name} className="grid grid-cols-fact-row items-baseline gap-2.5">
@@ -251,10 +261,10 @@ export default function Design() {
       <Part title="操作の結果と注意書き" lead="操作の結果は、画面の上に 1 つ表示します。入力の誤りは、入力欄の下に表示します。">
         <Callout tone="ok" role="status">token を再発行しました。ホストの実行の設定を置き換えてください。</Callout>
         <Callout tone="critical" role="alert">ログインしたことのある担当者が他にいないので、外せません。</Callout>
-        <Callout tone="warn">読めなかった directory とファイルが 12 個あり、大きさは実際より小さいことがあります。</Callout>
+        <Callout tone="warn">読み取り不可が 12 個あります。サイズは、実際より小さい可能性があります。</Callout>
         <Callout>
-          実行の結果は、まだ届いていません。
-          <TextLink to="/_design">ホストへの導入</TextLink>
+          まだ実行されていません。
+          <TextLink to="/_design">導入</TextLink>
           の手順で、ホストに zuke を導入します。
         </Callout>
       </Part>
@@ -271,10 +281,11 @@ export default function Design() {
           </div>
           <div className="flex flex-col gap-5">
             <ChoiceGroup legend="backup">
-              <Choice name="sample-backup" value="yes" label="backup する" sub="ホストの directory を、保存先に写します。" defaultChecked />
+              <Choice name="sample-backup" value="yes" label="backup する" sub="ホストの directory を、保存先にコピーします。" defaultChecked />
               <Choice name="sample-backup" value="no" label="backup しない" sub="データを入力から作り直せるサービスです。" />
             </ChoiceGroup>
-            <TextArea label="担当者に表示する説明" name="sample-description" rows={3} hint="複数行の文は、書いたまま表示します。" defaultValue={"鍵は、管理者に依頼してください。\nサービスの置き場ごとに発行します。"} />
+            <Check name="sample-check" value="no" label="backup が要らないサービスとして登録" sub="元データから作り直せるサービスなど" />
+            <TextArea label="担当者への説明" name="sample-description" rows={3} hint="複数行の文は、書いたまま表示します。" defaultValue={"鍵は、管理者に依頼してください。\nサービスごとに発行します。"} />
           </div>
         </div>
         <div className="mt-8 flex flex-wrap items-start gap-4">
@@ -308,7 +319,7 @@ export default function Design() {
             max={100}
             parts={[
               { series: "other", value: 61, title: "他のサービス 61.0 TiB" },
-              { series: "left", value: 1.2, title: "調整した内容に無いデータ 1.20 TiB" },
+              { series: "left", value: 1.2, title: "その他のポリシー 1.20 TiB" },
               { series: 1, value: 6.3, title: "daily 6.30 TiB" },
               { series: 2, value: 3.2, title: "weekly 3.20 TiB" },
             ]}
@@ -326,17 +337,17 @@ export default function Design() {
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Swatch series="left" />
-              調整した内容に無いデータ
+              その他のポリシー
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Swatch series={null} />
-              写さない
+              コピーしない
             </span>
           </div>
         </div>
       </Part>
 
-      <Part title="移り変わりの図" lead="日ごとの値は、0 から始まる 1 本の軸に、線で描きます。合計は濃い線で、他の線の色は、ポリシーの色です。線の名前は下に並べ、pointer を合わせると、その日の全ての値を表示します。値は、表でも見られます。">
+      <Part title="移り変わりの図" lead="日ごとの値は、0 から始まる 1 本の軸に、線で描きます。合計は濃い線で、他の線の色は、ポリシーの色です。線の名前は右の端に置き、pointer を合わせると、その日の全ての値を表示します。値は、表でも見られます。">
         <div className="w-full">
           <LineChart
             label="見本の図 (直近 30 日)"
@@ -376,12 +387,12 @@ export default function Design() {
           <CellSelect label="選択の見本" defaultValue="b">
             <option value="a">上の directory に従う</option>
             <option value="b">daily (毎日、30 個)</option>
-            <option value="c">写さない</option>
+            <option value="c">コピーしない</option>
           </CellSelect>
         </div>
       </Part>
 
-      <Part title="ホストに写すもの" lead="実行の設定、コマンド、招待リンクのように、そのまま写して使う文字は、暗い block に置いて、コピーのボタンを付けます。">
+      <Part title="ホストに貼り付けるもの" lead="zuke.json、コマンド、招待リンクのように、そのままコピーして使う文字は、暗い block に置いて、コピーのボタンを付けます。">
         <CodeBlock label="実行の設定の見本">{SAMPLE_CONFIG}</CodeBlock>
         <CodeBlock label="scan のコマンドの見本">{"zuke scan --config <zuke.json の path> <directory>"}</CodeBlock>
       </Part>
@@ -399,39 +410,79 @@ export default function Design() {
         </Facts>
       </Part>
 
-      <Part title="表" lead="数は右に寄せて、桁を揃えます。時刻と、id・ホスト・ポリシーの名前は等幅です。行が多い表は、ページ送りを付けます。">
-        <div className="flex justify-end"><Pager page={2} perPage={50} total={120} /></div>
+      <Part title="表" lead="数は右に寄せて、桁を揃えます。行の問題は、行の下に、表と同じ幅で表示します。">
         <Table caption="表の見本">
           <thead>
             <tr>
-              <Th>始めた時刻</Th>
+              <Th>開始</Th>
               <Th>ホスト</Th>
               <Th>結果</Th>
-              <Th align="right">写した量</Th>
+              <Th align="right">コピーした量</Th>
               <Th />
             </tr>
           </thead>
           <tbody>
             <Tr>
               <Td nowrap><Instant iso="2026-12-22T19:00:00Z" /></Td>
-              <Td nowrap><Mono>a014</Mono></Td>
+              <Td nowrap>a014</Td>
               <Td><RunStatusTag status="success" /></Td>
               <Td align="right">{formatSize(24_159_191_040)}</Td>
               <Td align="right"><Button type="button" size="xs" kind="quiet" icon="user-minus">外す</Button></Td>
             </Tr>
-            <Tr>
+            <Tr joined>
               <Td nowrap><Instant iso="2026-12-21T19:00:00Z" /></Td>
-              <Td nowrap><Mono>a014</Mono></Td>
-              <Td>
-                <RunStatusTag status="failure" />
-                <span className="mt-1 block text-fs-label break-all text-ink-soft">put current/db/dump.sql.gz: connection reset by peer</span>
-              </Td>
-              <Td align="right"><Dash /></Td>
+              <Td nowrap>a014</Td>
+              <Td><RunStatusTag status="failure" /></Td>
+              <Td />
               <Td align="right"><Button type="button" size="xs" kind="quiet" icon="user-minus">外す</Button></Td>
             </Tr>
+            <NoteRow span={5} tone="critical">put current/db/dump.sql.gz: connection reset by peer</NoteRow>
           </tbody>
         </Table>
-        <EmptyNotice>実行の結果は、まだ届いていません。</EmptyNotice>
+        <EmptyNotice>まだ実行されていません。</EmptyNotice>
+      </Part>
+
+      <Part title="行が多い一覧" lead="左に絞り込み、表の上に並び替えと表示件数、表の上と下にページの移動を置きます。選択は、全てアドレスに書きます。">
+        <RefinedList
+          conditions={1}
+          busy={false}
+          pane={(
+            <>
+              <Conditions items={[{ about: "状態", value: "失敗", without: "/_design" }]} clear="/_design" />
+              <RefineGroup label="状態">
+                <RefineChoice name="sample-status" value="failure" checked count={2} onChange={() => undefined}><ServiceStatusTag status="failure" /></RefineChoice>
+                <RefineChoice name="sample-status" value="success" checked={false} count={12} onChange={() => undefined}><ServiceStatusTag status="success" /></RefineChoice>
+              </RefineGroup>
+            </>
+          )}
+          tools={(
+            <>
+              <Chooser
+                label="並び替え"
+                options={[{ label: "状態", to: "/_design", chosen: true }, { label: "サイズ", to: "/_design?sort=size", chosen: false }]}
+                beside={{ icon: "sort-desc", label: "昇順に変更", to: "/_design?order=asc" }}
+              />
+              <Chooser label="表示件数" options={[{ label: "20", to: "/_design", chosen: true }, { label: "50", to: "/_design?size=50", chosen: false }]} />
+              <Pager page={2} perPage={20} total={120} />
+            </>
+          )}
+          pages={<Pager page={2} perPage={20} total={120} />}
+        >
+          <Table caption="絞り込んだ表の見本">
+            <thead>
+              <tr>
+                <Th>サービス名</Th>
+                <Th>状態</Th>
+              </tr>
+            </thead>
+            <tbody>
+              <Tr>
+                <Td><TextLink to="/_design">humandbs-production</TextLink></Td>
+                <Td><ServiceStatusTag status="failure" /></Td>
+              </Tr>
+            </tbody>
+          </Table>
+        </RefinedList>
       </Part>
     </Page>
   )

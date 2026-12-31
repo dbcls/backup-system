@@ -30,7 +30,7 @@ export const RUN_STATUS: Record<RunStatus | "stopped", Look> = {
   partial: { label: "一部失敗", tone: "warning", mark: "alert" },
   failure: { label: "失敗", tone: "critical", mark: "cross" },
   skipped: { label: "見送り", tone: "idle", mark: "dash" },
-  stopped: { label: "途中で止まった", tone: "critical", mark: "cross" },
+  stopped: { label: "中断", tone: "critical", mark: "cross" },
 }
 
 interface RunStatusTagProps {

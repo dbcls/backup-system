@@ -90,7 +90,8 @@ describe("the list of administrators", () => {
     expect(await statusThrown(() => action(args(cookie, { intent: "other" })))).toBe(400)
   })
 
-  it("draws the administrators and the open invitations", async () => {
+  it("draws the administrators and the open invitations, and offers to take away everybody but the reader", async () => {
+    await grantAdmin(db, COMMAND_LINE_ACTOR, OTHER)
     const cookie = await signedIn(ADMIN)
     await action(args(cookie, { intent: "create-invitation" }))
     const loaded = await loader(args(cookie))
@@ -99,7 +100,9 @@ describe("the list of administrators", () => {
     const html = renderToStaticMarkup(createElement(Stub, { initialEntries: ["/"], hydrationData: { loaderData: { admins: loaded } } }))
 
     expect(html).toContain("Admin")
-    expect(html).toContain("value=\"revoke-admin\"")
+    expect(html.match(/value="revoke-admin"/g)).toHaveLength(1)
+    expect(html).toContain(`name="sub" value="${OTHER.sub}"`)
+    expect(html).not.toContain(`name="sub" value="${ADMIN.sub}"`)
     expect(html).toContain("value=\"cancel-invitation\"")
   })
 })

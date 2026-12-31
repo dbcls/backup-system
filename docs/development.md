@@ -62,14 +62,14 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 - ブラウザのテストは、Keycloak でログインせず、session の行を自分で作る。container の中のブラウザは `keycloak.localhost` を container 自身に解決し、Keycloak に届かないためである。ログインは `*.live.test.ts` が確かめる。
 - schema (`server/app/db/schema/`) を変えたら、`docker compose exec server npm run db:generate` で migration を `server/drizzle/` に作り、`npm run db:migrate:dev` で 2 つの database に適用する。migration は、適用の後に、Zuke server が接続する role の権限も設定し直す。追記だけにする表を足すときは、`server/app/db/grants.server.ts` に `REVOKE` を足す。
 - Zuke server が出力する実行の設定 (`server/app/plan/config.ts`) を変えたら、`npx vitest run -u app/plan/config.test.ts` で `server/app/plan/testdata/host-config.json` を書き直し、同じ内容を `cli/internal/config/testdata/zuke-server.json` に写す。`zuke` のテストが、Zuke server の出力を `zuke` が読めることを、このファイルで確かめるためである。2 つの container は、互いの directory を mount していない。
-- 続けて、`docker compose exec -e ZUKE_UPDATE_TESTDATA=1 cli go test ./internal/config -run ServerCopyIsTheStoredCopy` で、`zuke` が送る実行の設定の写し (`cli/internal/config/testdata/zuke-server-copy.json`) を書き直し、同じ内容を `server/app/plan/testdata/host-config-copy.json` に写す。Zuke server のテストが、Zuke server の出力を置いたホストの写しを、調整した内容と同じと判定することを、このファイルで確かめるためである。`zuke` が送る写しの形 (`cli/internal/config/`) を変えたときも、同じ手順で書き直す。
+- 続けて、`docker compose exec -e ZUKE_UPDATE_TESTDATA=1 cli go test ./internal/config -run ServerCopyIsTheStoredCopy` で、`zuke` が送るホストの現在の設定 (`cli/internal/config/testdata/zuke-server-copy.json`) を書き直し、同じ内容を `server/app/plan/testdata/host-config-copy.json` に写す。Zuke server のテストが、Zuke server の出力を置いたホストの現在の設定を、保存した設定と同じと判定することを、このファイルで確かめるためである。`zuke` が送るホストの現在の設定の形 (`cli/internal/config/`) を変えたときも、同じ手順で書き直す。
 - `Dockerfile` か `compose.yml` を変えたら、`docker compose build` と `docker compose up -d` で image と container を作り直す。container の中で手で入れた package は、container を作り直すと消える。
 - Zuke server の依存を変えたら、`docker compose exec server npm install` で `package-lock.json` を更新し、`docker compose restart server` で dev サーバーに読み込ませる。
 - `samples:add` は、サービスの状態ごとの見本のサービスと、実行の結果を入れ、渡した DDBJ account を担当者にする。その account でログインすると、一覧に表示される。見本のサービスは、名前が `zuke-samples` の担当者を持ち、`samples:remove` は、その担当者がいるサービスを消す。
 - `samples:add` は、見本のサービスが写している保存先と、通知先の見本も入れる。見本の保存先と通知先の名前は、`server/scripts/samples.ts` に並べてあり、`samples:remove` は、その名前の保存先と通知先を消す。
-- `samples:add` は、ポリシーの調整の画面の見本も入れる。directory の木がある scan の結果、同じホストで重なる scan の結果、調整した内容である。調整した内容の見本には、保存先の容量を超えるもの、ホストが 3 つのもの、コピーの前のコマンドとポリシーの詳しい設定があるものがある。
-- `samples:add` は、実行の設定の写しの見本も入れる。写しが調整した内容と同じホスト、値が 1 つ違うホスト、調整した内容に無いホスト、写しが届いていないホスト、調整した内容が無いサービスのホストである。関連リンクがあるサービス、終了にした後も結果が届いているサービス、合計の大きさが減ったサービスもある。
-- `samples:add` は、最後に、見本の実行と写しの、Zuke server が受け取った時刻を、ホストが送った時刻に書き換える。全ての見本を今受け取ったことになると、終了にした後に届いた結果と、調整した内容を保存した後に届いた写しを、見分けられないためである。
+- `samples:add` は、ポリシーの画面の見本も入れる。directory の木がある scan 結果、同じホストで重なる scan 結果、保存した設定である。保存した設定の見本には、保存先の容量を超えるもの、ホストが 3 つのもの、事前コマンドとポリシーの詳細設定があるものがある。
+- `samples:add` は、ホストの現在の設定の見本も入れる。現在の設定が保存した設定と同じホスト、値が 1 つ違うホスト、保存した設定に無いホスト、現在の設定が届いていないホスト、保存した設定が無いサービスのホストである。関連リンクがあるサービス、終了した後も結果が届いているサービス、サイズが減ったサービスもある。
+- `samples:add` は、最後に、見本の実行とホストの現在の設定の、Zuke server が受け取った時刻を、ホストが送った時刻に書き換える。全ての見本を今受け取ったことになると、終了した後に届いた結果と、担当者がポリシーを保存した後に届いた設定を、見分けられないためである。
 - dev サーバーも、最初の request を受けた 1 分後から、AWS の price list と、ドル・円の値を取得する。外部に接続できない場所では、既定の値で表示する。repo の直下の `.env` に `ZUKE_PRICE_FETCH=off` を書くと、取得しない。保存先を登録するときの取得も行わない。
 
 ## 画面の作り方
@@ -80,15 +80,17 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 - ボタンには icon を付け、文に「する」を付けない。表の行のように場所が狭いところでは、`IconButton` で icon だけにする。
 - 状態は、色だけで伝えない。形と名前を付ける。
 - ポリシーを見分ける色は、`app.css` の `series` の 8 色で、順番を変えない。隣り合う色が、色の見え方が違う人にも見分けられる順である。色の横には、必ず名前を書く。
+- 行が多い一覧は、`RefinedList` で、左に絞り込み、表の上に並び替えと表示件数、表の上と下にページの移動を置く。
+- 行の問題は、`NoteRow` で、行の下に表と同じ幅で表示する。列を増やさないためである。
 - 図の長さは、SVG の属性で書く (`Meter`、`PartsMeter`)。inline の style を使えないためである。
-- 消す操作と、token の発行し直しは、`ConfirmButton` で、何が起きるかを表示してから送る。
+- 消す操作と、token の再発行は、`ConfirmButton` で、何が起きるかを表示してから送る。
 - `http://localhost:5173/_design` は、token と、全ての部品を並べた画面である。開発のときだけ開ける。部品を変えたら、この画面で確かめる。
 
 ## `zuke` から Zuke server に送る
 
 `cli` の container の `zuke` から、`server` の container に結果を送って確かめる手順である。
 
-1. ブラウザでログインしてサービスを登録し、ホストへの導入の画面で、最初の実行の設定を `zuke.json` としてダウンロードする。
+1. ブラウザでログインしてサービスを登録し、導入の画面で、最初の実行の設定を `zuke.json` としてダウンロードする。
 2. `zuke.json` を `cli` の container に置き、`server.url` を `http://server:<ZUKE_SERVER_PORT>` に書き換える。Zuke server が書く `server.url` はブラウザから見たアドレスで、`cli` の container からは `server` という名前で届くためである。
 3. `docker compose exec cli ./zuke scan --config <zuke.json> <directory>` を実行する。`zuke run` を試すときは、`zuke.json` に `policies` を書き足す ([config.md](config.md))。
 
@@ -102,7 +104,7 @@ docker compose --profile e2e run --rm e2e      # Playwright でブラウザの�
 | `server/app/auth/` | ログイン、session、管理者、招待リンク |
 | `server/app/services/` | サービスの登録、担当者、token、最初の実行の設定。届いた実行から、サービスの状態を決める処理 |
 | `server/app/destinations/` | 保存先の登録と変更、保存先ごとの使用量 |
-| `server/app/plan/` | 調整した内容の読み書きと検査、起動する時刻の提案、ポリシーの調整の画面の部品 |
+| `server/app/plan/` | 保存した設定の読み書きと検査、開始時刻の提案、ポリシーの画面の部品 |
 | `server/app/estimate/` | 使用量と費用の見積もり ([estimate.md](estimate.md)) |
 | `server/app/prices/` | AWS の price list と、ドル・円の値の取得。単価の計算 |
 | `server/app/notifications/` | 通知先の登録と削除 |

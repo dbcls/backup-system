@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
 import { cn } from "./cn"
+import { Icon } from "./icons"
 
 interface TableProps {
   /** What the table lists, for a reader who does not see it. */
@@ -9,9 +10,8 @@ interface TableProps {
 }
 
 /**
- * A table in a card. A table wider than the card scrolls sideways in its own
- * box. The first and the last cell of a row have no padding on the outside,
- * so the text of the table is in line with the heading of the card.
+ * A table in a card, with its headings on the brand color. A table wider than
+ * the card scrolls sideways in its own box.
  */
 export function Table({ caption, children }: TableProps) {
   return (
@@ -30,24 +30,32 @@ interface CellProps {
   align?: "left" | "right"
 }
 
-/** The heading of a column. */
+/** The heading of a column. A column with no heading to show has the buttons of its rows. */
 export function Th({ children, align = "left" }: CellProps) {
   return (
     <th
       scope="col"
       className={cn(
-        "border-b border-border-soft px-3 py-2 text-fs-label font-semibold whitespace-nowrap text-ink-soft first:pl-0 last:pr-0",
+        "bg-brand px-3 py-1.75 font-semibold whitespace-nowrap text-white shadow-th last:shadow-none",
         align === "right" ? "text-right" : "text-left",
       )}
     >
-      {children}
+      {children ?? <span className="sr-only">操作</span>}
     </th>
   )
 }
 
-/** A row of the body. The rule under it is on its cells: the last row has none. */
-export function Tr({ children }: { children: ReactNode }) {
-  return <tr className="group">{children}</tr>
+interface TrProps {
+  children: ReactNode
+  /** The next row says more of this one: there is no rule between the two. */
+  joined?: boolean
+  /** Every cell has one line, and the cells sit in the middle of the row: for a row with a button, which is taller than a line. */
+  middle?: boolean
+}
+
+/** A row of the body. The rule under it is on its cells. */
+export function Tr({ children, joined = false, middle = false }: TrProps) {
+  return <tr className={cn("group", joined && "joined", middle && "middle")}>{children}</tr>
 }
 
 interface TdProps extends CellProps {
@@ -64,8 +72,8 @@ export function Td({ children, align = "left", nowrap = false, middle = false, s
     <td
       colSpan={span}
       className={cn(
-        "border-b border-brand-soft px-3 py-2 first:pl-0 last:pr-0 group-last:border-b-0",
-        middle ? "align-middle" : "align-top",
+        "border-b border-border-soft px-3 py-2 group-[.joined]:border-b-0",
+        middle ? "align-middle" : "align-top group-[.middle]:align-middle",
         align === "right" && "text-right tabular-nums",
         (nowrap || align === "right") && "whitespace-nowrap",
       )}
@@ -75,7 +83,32 @@ export function Td({ children, align = "left", nowrap = false, middle = false, s
   )
 }
 
+const NOTE = { critical: "bg-critical-bg text-critical-fg", warn: "bg-warn-bg text-warn-fg", info: "bg-surface-subtle text-ink-mid" }
+
+interface NoteRowProps {
+  /** How many columns the table has. */
+  span: number
+  tone: "critical" | "warn" | "info"
+  /** The next row is another note of the same row. */
+  joined?: boolean
+  children: ReactNode
+}
+
+/** What went wrong in the row above, or what there is to know of it, as wide as the table. The row above is a `joined` one. */
+export function NoteRow({ span, tone, joined = false, children }: NoteRowProps) {
+  return (
+    <tr>
+      <td colSpan={span} className={cn("px-3", joined ? "pb-1.5" : "border-b border-border-soft pb-2.5")}>
+        <div className={cn("flex items-start gap-1.5 rounded-button px-2.5 py-1.5 text-fs-label leading-relaxed", NOTE[tone])}>
+          <Icon name={tone === "info" ? "info" : "triangle-alert"} className="mt-[0.25em]" />
+          <span className="min-w-0 break-words [overflow-wrap:anywhere]">{children}</span>
+        </div>
+      </td>
+    </tr>
+  )
+}
+
 /** The sentence in the place of a table or a list that has nothing to show. */
 export function EmptyNotice({ children }: { children: ReactNode }) {
-  return <p className="py-4 text-fs-body-sm text-ink-soft">{children}</p>
+  return <p className="py-2 text-fs-body-sm text-ink-soft">{children}</p>
 }

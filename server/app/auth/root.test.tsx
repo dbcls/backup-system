@@ -101,17 +101,17 @@ describe("the header", () => {
   })
 
   it.each([
-    ["/", "サービス"],
-    ["/services/new", "サービス"],
-    ["/services/0199b0a0-0000-7000-8000-000000000001/runs", "サービス"],
-    ["/admins", "管理者"],
-    ["/admins/events", "管理者"],
+    ["/", "Services"],
+    ["/services/0199b0a0-0000-7000-8000-000000000001/runs", "Services"],
+    ["/destinations/object-storage", "Destinations"],
+    ["/admins", undefined],
+    ["/admins/events", undefined],
   ])("marks the part that %s is in", (path, label) => {
     const Stub = createRoutesStub([{ path: "*", id: "root", Component: App as never }])
     const html = renderToStaticMarkup(<Stub initialEntries={[path]} hydrationData={{ loaderData: { root: { actor: { name: "Curator", accountName: "curator", isAdmin: true } } } }} />)
 
     expect(/<a[^>]*aria-current="page"[^>]*>([^<]+)<\/a>/.exec(html)?.[1]).toBe(label)
-    expect(html.match(/aria-current="page"/g)).toHaveLength(1)
+    expect(html.match(/aria-current="page"/g) ?? []).toHaveLength(label === undefined ? 0 : 1)
   })
 
   it("has the link that skips to the content, and the organizations in the footer", () => {

@@ -1,7 +1,7 @@
 import fc from "fast-check"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { durationSeconds, formatDay, formatDuration, formatInstant, formatNumber, formatSignedSize, formatSize, formatUsd, formatYen, snapshotInstant } from "./format"
+import { durationSeconds, formatDay, formatDays, formatDuration, formatInstant, formatInterval, formatNumber, formatSignedSize, formatSize, formatUsd, formatYen, snapshotInstant } from "./format"
 
 describe("formatInstant", () => {
   afterEach(() => {
@@ -76,18 +76,19 @@ describe("formatSignedSize", () => {
     [-0.4, "0 B"],
     [0.4, "0 B"],
     [-0.6, "\u22121 B"],
-    [999.6, "0.98 KiB"],
-    [1536, "1.50 KiB"],
+    [0.6, "+1 B"],
+    [999.6, "+0.98 KiB"],
+    [1536, "+1.50 KiB"],
     [-1536, "\u22121.50 KiB"],
     [-2.31 * 1024 ** 3, "\u22122.31 GiB"],
   ])("writes %d as %s", (bytes, text) => {
     expect(formatSignedSize(bytes)).toBe(text)
   })
 
-  it("writes a loss as the size with a minus sign before it, and no hyphen", () => {
+  it("writes a gain with a plus sign, and a loss with a minus sign and no hyphen", () => {
     fc.assert(fc.property(fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }), (bytes) => {
-      expect(formatSignedSize(-bytes)).toBe(`\u2212${formatSignedSize(bytes)}`)
-      expect(formatSignedSize(bytes)).toBe(formatSize(bytes))
+      expect(formatSignedSize(bytes)).toBe(`+${formatSize(bytes)}`)
+      expect(formatSignedSize(-bytes)).toBe(`\u2212${formatSize(bytes)}`)
     }))
   })
 })
@@ -221,5 +222,50 @@ describe("formatUsd", () => {
       expect(text).toMatch(/^\d+(\.\d{0,6}[1-9])?$/)
       expect(Math.abs(Number(text) - value)).toBeLessThanOrEqual(5e-8 + value * 1e-15)
     }))
+  })
+})
+
+describe("formatDays", () => {
+  const NOW = "2026-12-31T03:00:00Z"
+
+  it.each([
+    ["2026-12-02", "2026-12-31", NOW, "12/02 〜 12/31"],
+    ["2026-12-31", "2026-12-31", NOW, "12/31"],
+    ["2025-12-31", "2026-01-01", NOW, "2025/12/31 〜 2026/01/01"],
+    ["2025-12-30", "2025-12-31", NOW, "2025/12/30 〜 2025/12/31"],
+    ["2025-05-01", "2025-05-01", NOW, "2025/05/01"],
+    // The days and the year of now are the ones of Japan.
+    ["2026-12-30T15:00:00Z", "2026-12-31T14:59:59Z", NOW, "12/31"],
+    ["2026-12-31", "2026-12-31", "2026-12-31T15:00:00Z", "2026/12/31"],
+  ])("writes %s to %s, seen at %s, as %s", (from, to, now, text) => {
+    expect(formatDays(from, to, now)).toBe(text)
+  })
+
+  it("leaves the year out only when both days are in the year of now", () => {
+    const day = fc.date({ min: new Date("2024-01-01T00:00:00Z"), max: new Date("2028-12-31T00:00:00Z"), noInvalidDate: true }).map((one) => one.toISOString().slice(0, 10))
+    fc.assert(fc.property(day, day, day, (from, to, today) => {
+      const text = formatDays(from, to, today)
+      const thisYear = from.slice(0, 4) === today.slice(0, 4) && to.slice(0, 4) === today.slice(0, 4)
+
+      expect(/\d{4}/.test(text)).toBe(!thisYear)
+      expect(text.includes("〜")).toBe(from !== to)
+    }))
+  })
+})
+
+describe("formatInterval", () => {
+  it.each([
+    [86_400, "毎日"],
+    [604_800, "毎週"],
+    [31 * 86_400, "毎月"],
+    [30 * 86_400, "30 日ごと"],
+    [3 * 86_400, "3 日ごと"],
+    [14 * 86_400, "14 日ごと"],
+    [86_399, "23 時間 59 分ごと"],
+    [3600, "1 時間ごと"],
+    [90_000, "1 日 1 時間ごと"],
+    [30, "30 秒ごと"],
+  ])("writes %d seconds as %s", (seconds, text) => {
+    expect(formatInterval(seconds)).toBe(text)
   })
 })

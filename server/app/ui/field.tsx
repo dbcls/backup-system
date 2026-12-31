@@ -14,6 +14,8 @@ type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "className" | 
   error?: string | null
   /** The value is read letter by letter: an account name, a path. */
   mono?: boolean
+  /** The field may stay empty, and says so beside its label. */
+  optional?: boolean
   /** The width of the box, by what is typed into it. `full` takes the width of what the field is in. */
   width?: FieldWidth
 }
@@ -23,7 +25,7 @@ type FieldWidth = "narrow" | "short" | "long" | "full"
 const WIDTH: Record<FieldWidth, string> = { narrow: "w-36", short: "w-72", long: "w-full max-w-xl", full: "w-full" }
 
 /** A box that one line is typed into, with its label over it and its hint and its error under it. */
-export function TextField({ label, hint, error = null, mono = false, width = "long", ...rest }: TextFieldProps) {
+export function TextField({ label, hint, error = null, mono = false, optional = false, width = "long", ...rest }: TextFieldProps) {
   const id = useId()
   const hintId = `${id}-hint`
   const errorId = `${id}-error`
@@ -31,7 +33,10 @@ export function TextField({ label, hint, error = null, mono = false, width = "lo
 
   return (
     <div className={cn("flex flex-col gap-1.5", WIDTH[width])}>
-      <label htmlFor={id} className={LABEL}>{label}</label>
+      <span className="flex items-baseline gap-2">
+        <label htmlFor={id} className={LABEL}>{label}</label>
+        {optional && <span className="text-fs-label text-ink-soft">任意</span>}
+      </span>
       <input
         {...rest}
         id={id}
@@ -175,6 +180,27 @@ export function Choice({ name, value, label, sub, defaultChecked, checked, onCho
       <span className="min-w-0">
         <span className="font-semibold">{label}</span>
         {sub !== undefined && <span className="mt-0.5 block text-fs-label text-ink-mid">{sub}</span>}
+      </span>
+    </label>
+  )
+}
+
+interface CheckProps {
+  name: string
+  value: string
+  label: string
+  /** What the check means, under the label. */
+  sub?: string
+}
+
+/** A box that is checked or left empty, with its label beside it. */
+export function Check({ name, value, label, sub }: CheckProps) {
+  return (
+    <label className="flex cursor-pointer items-center gap-2.5 text-fs-body-sm leading-snug text-ink">
+      <input type="checkbox" name={name} value={value} className="size-4 shrink-0 cursor-pointer accent-brand" />
+      <span className="min-w-0">
+        <span className="font-semibold">{label}</span>
+        {sub !== undefined && <span className="block text-fs-label text-ink-soft">{sub}</span>}
       </span>
     </label>
   )

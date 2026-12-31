@@ -1,5 +1,5 @@
 import { formatDay, formatSize, formatUsd, formatYen } from "~/format"
-import { Dash, Meter, Mono, Soft, Tag, TextLink } from "~/ui"
+import { Dash, Meter, Soft, Tag, TextLink } from "~/ui"
 
 /** The dollar-yen rate, as a loader hands it to a screen. */
 export interface RateView {
@@ -33,33 +33,27 @@ interface DestinationNameProps {
  * file has it, and is said to be unregistered.
  */
 export function DestinationName({ name, label }: DestinationNameProps) {
-  if (label !== null) return <TextLink to={destinationPath(name)}>{label}</TextLink>
+  if (label !== null) return <TextLink plain to={destinationPath(name)}>{label}</TextLink>
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <Mono>{name}</Mono>
-      <Tag>登録されていない</Tag>
+      {name}
+      <Tag>未登録</Tag>
     </span>
   )
 }
 
-/** The destinations of a service or a policy, one after another. */
+/** The destinations of a service, one on a line. */
 export function DestinationNames({ items }: { items: DestinationNameProps[] }) {
-  if (items.length === 0) return <Dash />
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-1 gap-y-0.5">
-      {items.map((one, index) => (
-        <span key={one.name} className="inline-flex items-center">
-          <DestinationName name={one.name} label={one.label} />
-          {index < items.length - 1 && "、"}
-        </span>
-      ))}
+    <span className="flex flex-col items-start gap-0.5">
+      {items.map((one) => <DestinationName key={one.name} name={one.name} label={one.label} />)}
     </span>
   )
 }
 
 /** The type of a destination, as a configuration file writes it. */
 export function TypeTag({ type }: { type: string }) {
-  return <Tag><Mono>{type}</Mono></Tag>
+  return <Tag>{type}</Tag>
 }
 
 interface UsageProps {
@@ -89,7 +83,7 @@ export function Usage({ usageBytes, capacityBytes }: UsageProps) {
         <Meter value={usageBytes} max={capacityBytes} label={label} />
       </span>
       <span className="mt-0.5 block text-fs-label text-ink-soft">
-        {free >= 0 ? `空き ${formatSize(free)}` : `容量を ${formatSize(-free)} 超えています`}
+        {free >= 0 ? `空き ${formatSize(free)}` : `容量超過 ${formatSize(-free)}`}
       </span>
     </>
   )
@@ -116,17 +110,15 @@ export function UnitPrice({ yen, usd = null, per }: PriceProps) {
 }
 
 function rateText(rate: RateView): string {
-  const from = rate.date === null ? "既定の値" : `日本銀行の ${formatDay(rate.date)} の値`
+  const from = rate.date === null ? "既定値" : `日本銀行 ${formatDay(rate.date)}`
   return `1 USD = ${rate.yenPerUsd} 円 (${from})`
 }
 
 function listText(lists: PriceListView[]): string {
-  const version = (one: PriceListView) => one.publishedAt === null ? "既定の値" : `${formatDay(one.publishedAt)} の版`
+  const version = (one: PriceListView) => one.publishedAt === null ? "未取得のため既定値" : `${formatDay(one.publishedAt)} 版`
   const [only] = lists
-  if (only !== undefined && lists.length === 1) {
-    return only.publishedAt === null ? "price list は、まだ取得できていないので、既定の値です。" : `price list は ${version(only)}です。`
-  }
-  return `price list は、${lists.map((one) => `${one.region} が${version(one)}`).join("、")}です。`
+  if (only !== undefined && lists.length === 1) return `price list: ${version(only)}`
+  return `price list: ${lists.map((one) => `${one.region} は${one.publishedAt === null ? "" : " "}${version(one)}`).join("、")}`
 }
 
 /**
@@ -135,5 +127,5 @@ function listText(lists: PriceListView[]): string {
  */
 export function PriceNote({ rate, lists }: { rate: RateView, lists: PriceListView[] }) {
   if (lists.length === 0) return null
-  return <p className="text-fs-label leading-relaxed text-ink-soft">{`AWS の単価は、${rateText(rate)} で換算しています。${listText(lists)}`}</p>
+  return <p className="text-fs-label leading-relaxed text-ink-soft">{`換算レート: ${rateText(rate)}、AWS の ${listText(lists)}`}</p>
 }

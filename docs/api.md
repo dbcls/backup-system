@@ -1,12 +1,12 @@
 # Zuke server の API
 
-`zuke` が Zuke server に送る request と、Zuke server が返す response の形を書く。`zuke` が送るのは、scan の結果と、実行の開始と結果である。`zuke` がいつ送るかは [cli.md](cli.md) の「Zuke server に送る」に、Zuke server が受け取った後にすることは [server.md](server.md) の「`zuke` から受け取るもの」にある。
+`zuke` が Zuke server に送る request と、Zuke server が返す response の形を書く。`zuke` が送るのは、scan 結果と、実行の開始と結果である。`zuke` がいつ送るかは [cli.md](cli.md) の「Zuke server に送る」に、Zuke server が受け取った後にすることは [server.md](server.md) の「`zuke` から受け取るもの」にある。
 
 ## 共通の決まり
 
 | request | 送るコマンド | 送るもの |
 |---|---|---|
-| `POST <server.url>/api/v1/scans` | `zuke scan` | scan の結果 |
+| `POST <server.url>/api/v1/scans` | `zuke scan` | scan 結果 |
 | `PUT <server.url>/api/v1/runs/<id>` | `zuke run` | 実行の開始と結果 |
 
 - `zuke` は、`Authorization: Bearer <token>` で token を送る。Zuke server は、token からサービスを決める。
@@ -23,14 +23,14 @@ Zuke server は、次の status を返す。2xx 以外では、body に `{"error
 | 400 | body の形が違う | やり直さない |
 | 401 | token が違う | やり直さない |
 | 403 | token のサービスと、body の `config.service.id` が違う | やり直さない |
-| 413 | scan の結果の directory の数か、body の大きさが、Zuke server が受け取る上限を超えた | やり直さない。`--depth` を付けて実行し直すように表示する |
+| 413 | scan 結果の directory の数か、body の大きさが、Zuke server が受け取る上限を超えた | やり直さない。`--depth` を付けて実行し直すように表示する |
 | 408、429、5xx | Zuke server が、今は受け取れない | やり直す。Zuke server が `Retry-After` を返したときは、その時間を待つ |
 
 403 を返すのは、担当者が、別のサービスの実行の設定に token を貼り間違えたときに、気づけるようにするためである。
 
-## scan の結果
+## scan 結果
 
-scan の結果は、JSON Lines を gzip で圧縮したものである。`zuke scan --output <file>` が書くファイルと、`POST` の body は、同じ内容である。`zuke` は、`Content-Type: application/x-ndjson` と `Content-Encoding: gzip` を付けて送る。1 つの JSON にしないのは、directory が多いサービスでも、`zuke` と Zuke server が、全体を memory に持たずに 1 行ずつ扱えるようにするためである。
+scan 結果は、JSON Lines を gzip で圧縮したものである。`zuke scan --output <file>` が書くファイルと、`POST` の body は、同じ内容である。`zuke` は、`Content-Type: application/x-ndjson` と `Content-Encoding: gzip` を付けて送る。1 つの JSON にしないのは、directory が多いサービスでも、`zuke` と Zuke server が、全体を memory に持たずに 1 行ずつ扱えるようにするためである。
 
 1 行目には、scan の全体のことを書く。
 
@@ -71,7 +71,7 @@ scan の結果は、JSON Lines を gzip で圧縮したものである。`zuke s
 
 Zuke server は、body が gzip として最後まで読めない結果と、1 行が 32 KiB を超える結果と、UTF-8 として読めない結果に、400 を返す。
 
-Zuke server は、受け取ると、ポリシーの調整の画面の URL を返す。`zuke scan` は、URL を表示する。`zuke scan` が送り直した同じ結果を受け取っても、Zuke server の状態は変わらない。
+Zuke server は、受け取ると、ポリシーの画面の URL を返す。`zuke scan` は、URL を表示する。`zuke scan` が送り直した同じ結果を受け取っても、Zuke server の状態は変わらない。
 
 ```json
 {"url":"https://<zuke server>/<path of the page>"}
@@ -115,7 +115,7 @@ Zuke server は、受け取ると、ポリシーの調整の画面の URL を返
 | `policy` | 全て | ポリシーの名前 |
 | `status` | 全て | `running` (実行中)、`success` (成功)、`partial` (一部失敗)、`failure` (失敗)、`skipped` (見送り) のどれか |
 | `started_at` | 全て | `zuke run` を起動した時刻 |
-| `config` | 全て | 実行の設定の写し。実行の設定のファイルと同じ形 ([config.md](config.md)) で、`server.token` を除き、`before[].env` の値を `null` にする |
+| `config` | 全て | ホストの現在の設定。ホストにある実行の設定のファイルと同じ形 ([config.md](config.md)) で、`server.token` を除き、`before[].env` の値を `null` にする |
 | `finished_at` | `success`、`partial`、`failure` | 終わった時刻 |
 | `reason` | `failure` と、snapshot を置いた後の処理に失敗した `partial` | 失敗の理由。`zuke run` が stderr に書くエラーの文である。path を含むことがある |
 | `snapshot` | `success`、`partial` | 置いた snapshot の名前 |
@@ -123,7 +123,7 @@ Zuke server は、受け取ると、ポリシーの調整の画面の URL を返
 | `changes` | `success`、`partial` | 増えたファイル、変わったファイル、消えたファイル、変わらなかったファイルの数 |
 | `sent` | `success`、`partial` | 保存先に送ったファイルの数と、大きさの合計 |
 | `problems` | `success`、`partial` | 写せなかったファイルの数。理由ごとに書く |
-| `history_added` | `success`、`partial` | この実行が `history/<time>/` に置いた、変わる前の中身と消えたファイルの中身の、ファイルの数と、大きさの合計。Zuke server が、1 日に変わる量の実際の値を表示するのに使う |
+| `history_added` | `success`、`partial` | この実行が `history/<time>/` に置いた、変わる前の中身と消えたファイルの中身の、ファイルの数と、大きさの合計。Zuke server が、1 日の変更量の実際の値を表示するのに使う |
 | `current` | `success`、`partial` | 実行の後の、`current/` のファイルの数と、大きさの合計 |
 | `history` | `success`、`partial` | 実行の後の、`history/` のファイルの数と、大きさの合計。`zuke run` が、古い時点を消した後に、`history/` の一覧を取って数える |
 | `snapshots` | `success`、`partial` | 実行の後に残っている snapshot の数と、一番古い snapshot と一番新しい snapshot の名前 |

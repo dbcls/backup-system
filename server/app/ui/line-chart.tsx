@@ -1,8 +1,8 @@
 import { type PointerEvent, useState } from "react"
 
-import { labelledPositions, type ScaleTick } from "./chart-scale"
+import { labelledPositions, type ScaleTick, spreadApart } from "./chart-scale"
 import { cn } from "./cn"
-import { type Series, seriesBg, seriesFill, seriesStroke } from "./series"
+import { type Series, seriesFill, seriesStroke } from "./series"
 import { Table, Td, Th, Tr } from "./table"
 
 /** What a line stands for: a series, or the sum of the series. */
@@ -11,7 +11,7 @@ export type LineOf = Series | "total"
 export interface ChartLine {
   /** What tells the line from the others. */
   key: string
-  /** What the legend, the readout and the table call the line. */
+  /** What the figure, the readout and the table call the line. */
   name: string
   of: LineOf
   /** One value for each position of the figure. Null where there is none: the line starts later. */
@@ -23,6 +23,8 @@ interface LineChartProps {
   label: string
   /** What each position is, as the axis, the readout and the table write it: a day. */
   positions: string[]
+  /** What the axis writes for a position, when it is shorter. */
+  onAxis?: (position: string) => string
   /** The heading of the column of the positions in the table. */
   positionName: string
   lines: ChartLine[]
@@ -34,10 +36,10 @@ interface LineChartProps {
 }
 
 // The figure is drawn in these units and scaled to the width that it is given.
-const WIDTH = 1000
+const WIDTH = 836
 const HEIGHT = 250
-const LEFT = 62
-const RIGHT = 88
+const LEFT = 56
+const RIGHT = 142
 const TOP = 12
 const BOTTOM = 26
 const READOUT = 250
@@ -52,26 +54,25 @@ function fillOf(of: LineOf): string {
   return of === "total" ? "fill-ink" : seriesFill(of)
 }
 
-function bgOf(of: LineOf): string {
-  return of === "total" ? "bg-ink" : seriesBg(of)
-}
-
-function short(name: string): string {
-  return name.length > 24 ? `${name.slice(0, 23)}…` : name
+/** A long name without its middle: names that differ do so at the start or at the end. */
+function short(name: string, most: number): string {
+  if (name.length <= most) return name
+  const head = Math.ceil((most - 1) / 2)
+  return `${name.slice(0, head)}…${name.slice(head + 1 - most)}`
 }
 
 /**
  * Values over time, as lines on one axis that starts at nothing. The sum of
  * the series is the dark line, over a light wash.
  *
- * **A line is never told by its color alone.** The legend names every line
- * beside a stroke of its color, the readout under the pointer lists every
- * line of a position, and the table under the figure has every value.
+ * **A line is never told by its color alone.** Its name is at its end, beside
+ * a stroke of its color, the readout under the pointer lists every line of a
+ * position, and the table under the figure has every value.
  *
  * Every length and every position is an attribute of an SVG shape: the
  * Content Security Policy of the Zuke server refuses inline styles.
  */
-export function LineChart({ label, positions, positionName, lines, top, ticks, format }: LineChartProps) {
+export function LineChart({ label, positions, onAxis = (position) => position, positionName, lines, top, ticks, format }: LineChartProps) {
   const [at, setAt] = useState<number | null>(null)
   const count = positions.length
   const x = (index: number): number => count <= 1 ? LEFT : LEFT + (WIDTH - LEFT - RIGHT) * index / (count - 1)
@@ -98,6 +99,12 @@ export function LineChart({ label, positions, positionName, lines, top, ticks, f
   const total = lines.find((line) => line.of === "total")
   const totalFirst = total?.values.findIndex((value) => value !== null) ?? -1
   const totalLast = total === undefined ? null : lastOf(total.values)
+
+  const ends = lines.flatMap((line) => {
+    const last = lastOf(line.values)
+    return last === null ? [] : [{ line, last }]
+  })
+  const nameAt = spreadApart(ends.map(({ last }) => y(last.value)), 15, TOP, HEIGHT - BOTTOM)
 
   const move = (event: PointerEvent<SVGSVGElement>) => {
     const box = event.currentTarget.getBoundingClientRect()
@@ -129,7 +136,7 @@ export function LineChart({ label, positions, positionName, lines, top, ticks, f
         ))}
         {labelledPositions(count, 6).map((index) => (
           <text key={index} x={round(x(index))} y={HEIGHT - 6} textAnchor={index === 0 ? "start" : index === count - 1 ? "end" : "middle"} className={TEXT}>
-            {positions[index]}
+            {onAxis(positions[index] ?? "")}
           </text>
         ))}
 
@@ -143,13 +150,19 @@ export function LineChart({ label, positions, positionName, lines, top, ticks, f
         {lines.map((line) => (
           <path key={line.key} d={pathOf(line.values)} fill="none" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" className={strokeOf(line.of)} />
         ))}
-        {lines.map((line) => {
-          const last = lastOf(line.values)
-          return last === null ? null : <circle key={line.key} cx={round(x(last.index))} cy={round(y(last.value))} r="4" strokeWidth="2" className={cn("stroke-surface", fillOf(line.of))} />
+        {ends.map(({ line, last }) => (
+          <circle key={line.key} cx={round(x(last.index))} cy={round(y(last.value))} r="4" strokeWidth="2" className={cn("stroke-surface", fillOf(line.of))} />
+        ))}
+        {ends.map(({ line }, index) => {
+          const place = nameAt[index] ?? 0
+          return (
+            <g key={line.key}>
+              <title>{line.name}</title>
+              <line x1={WIDTH - RIGHT + 9} x2={WIDTH - RIGHT + 19} y1={round(place)} y2={round(place)} strokeWidth="2" strokeLinecap="round" className={strokeOf(line.of)} />
+              <text x={WIDTH - RIGHT + 25} y={round(place + 4)} className={cn("text-[11px]", line.of === "total" ? "fill-ink font-semibold" : "fill-ink-mid")}>{short(line.name, 18)}</text>
+            </g>
+          )
         })}
-        {totalLast !== null && (
-          <text x={round(x(totalLast.index) + 9)} y={round(y(totalLast.value) + 4)} className="fill-ink text-[11px] font-semibold">{format(totalLast.value)}</text>
-        )}
 
         {at !== null && (
           <g>
@@ -162,7 +175,7 @@ export function LineChart({ label, positions, positionName, lines, top, ticks, f
                 return (
                   <g key={line.key} transform={`translate(0 ${24 + row * 18})`}>
                     <line x1="10" x2="22" y1="8" y2="8" strokeWidth="2" strokeLinecap="round" className={strokeOf(line.of)} />
-                    <text x="28" y="12" className="fill-ink-mid text-[11px]">{short(line.name)}</text>
+                    <text x="28" y="12" className="fill-ink-mid text-[11px]">{short(line.name, 24)}</text>
                     <text x={READOUT - 10} y="12" textAnchor="end" className="fill-ink text-[11px] font-semibold">{value === null || value === undefined ? "–" : format(value)}</text>
                   </g>
                 )
@@ -171,17 +184,6 @@ export function LineChart({ label, positions, positionName, lines, top, ticks, f
           </g>
         )}
       </svg>
-
-      {lines.length > 1 && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-fs-label text-ink-mid">
-          {lines.map((line) => (
-            <li key={line.key} className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className={cn("inline-block h-0.5 w-3 shrink-0 rounded-pill", bgOf(line.of))} />
-              {line.name}
-            </li>
-          ))}
-        </ul>
-      )}
 
       <details className="text-fs-body-sm">
         <summary className="w-fit cursor-pointer text-fs-label font-semibold text-brand hover:text-brand-deep">値を表で見る</summary>

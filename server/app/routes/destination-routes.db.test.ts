@@ -278,7 +278,7 @@ describe("the screen of a destination", () => {
     const { body } = await ask<DetailBody>("/destinations/object-storage", await signedIn(ALICE))
 
     expect(body.isAdmin).toBe(false)
-    expect(body.destination).toMatchObject({ name: "object-storage", label: "Object storage", usageBytes: 35_200, capacityBytes: 100 * TIB, servicePlace: "s3://zuke/<サービスの id>/", closed: false, priceSource: "manual" })
+    expect(body.destination).toMatchObject({ name: "object-storage", label: "Object storage", usageBytes: 35_200, capacityBytes: 100 * TIB, servicePlace: "s3://zuke/<サービス ID>/", closed: false, priceSource: "manual" })
     expect(body.services).toStrictEqual([{ id: aliceService, label: "of alice", bytes: 1200, endedAt: null, late: false }])
     expect(body.othersBytes).toBe(34_000)
     expect(body.deletable).toBe(false)
@@ -381,13 +381,13 @@ describe("the operations on the screen of a destination", () => {
   it("closes a destination to new policies and opens it again", async () => {
     const admin = await signedIn(ADMIN)
 
-    expect((await ask("/destinations/object-storage", admin, { intent: "close" })).body).toStrictEqual({ ok: true, message: "新しく選べない保存先にしました。" })
+    expect((await ask("/destinations/object-storage", admin, { intent: "close" })).body).toStrictEqual({ ok: true, message: "新規選択を停止しました。" })
     expect((await findDestination(db, "object-storage"))?.closedAt).not.toBeNull()
 
     const again = await ask("/destinations/object-storage", admin, { intent: "close" })
     expect([again.status, again.body.ok]).toStrictEqual([409, false])
 
-    expect((await ask("/destinations/object-storage", admin, { intent: "reopen" })).body).toStrictEqual({ ok: true, message: "選べる保存先に戻しました。" })
+    expect((await ask("/destinations/object-storage", admin, { intent: "reopen" })).body).toStrictEqual({ ok: true, message: "新規選択を再開しました。" })
     expect((await findDestination(db, "object-storage"))?.closedAt).toBeNull()
   })
 
@@ -644,8 +644,9 @@ describe("the destinations on the screens of the services", () => {
   it("names each destination of a service by what the screens call it, and marks a name that nobody registered", async () => {
     const { body } = await ask<HomeBody>("/", await signedIn(BOB))
 
-    expect(body.services).toHaveLength(1)
-    expect(body.services?.[0]?.destinations).toStrictEqual([
+    const rows = body.view === "list" ? body.listing.rows : []
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.destinations).toStrictEqual([
       { name: "object-storage", label: "Object storage" },
       { name: "typed-by-hand", label: null },
     ])
@@ -732,8 +733,8 @@ describe("the record of the operations", () => {
 
     expect(body.events[0]?.about).toStrictEqual([
       "容量: 100 TiB → 100.4 TiB",
-      "保存の単価: 300 円/TiB/月 → 300.4 円/TiB/月",
-      "戻すときの単価: 50 円/TiB → 12,345.6789 円/TiB",
+      "保存単価: 300 円/TiB/月 → 300.4 円/TiB/月",
+      "復元単価: 50 円/TiB → 12,345.6789 円/TiB",
     ])
   })
 
@@ -750,11 +751,11 @@ describe("the record of the operations", () => {
       ["register-notification-target", "a channel", ["Slack"]],
       ["close-destination", "Changed", []],
       ["update-destination", "Changed", [
-        "表示の名前: Object storage → Changed",
+        "表示名: Object storage → Changed",
         "容量: 100 TiB → 上限なし",
-        "保存の単価: 300 円/TiB/月 → 350 円/TiB/月",
-        "戻すときの単価: 50 円/TiB → 0 円/TiB",
-        "使い方の説明",
+        "保存単価: 300 円/TiB/月 → 350 円/TiB/月",
+        "復元単価: 50 円/TiB → 0 円/TiB",
+        "使い方",
       ]],
     ])
     expect(JSON.stringify(await db.select().from(event))).not.toContain("hooks.slack.com")

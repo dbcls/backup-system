@@ -78,13 +78,13 @@ describe("the page of the record of the operations", () => {
       ["command line", "grant-admin", "Admin", "sub-admin", []],
     ])
     const html = render(data)
-    for (const label of ["管理者を削除", "管理者を追加", "token を発行し直す", "担当者を足す", "サービスを登録"]) expect(html).toContain(label)
+    for (const label of ["管理者を削除", "管理者を追加", "token を再発行", "担当者を追加", "サービスを登録"]) expect(html).toContain(label)
     // The id, which does not change, is beside the name that the subject had.
     expect(html).toContain(id)
     expect(html).not.toContain(await tokenOf(db, id))
   })
 
   it("says so when nothing is recorded", () => {
-    expect(render({ shown: 200, events: [] })).toContain("操作の記録はありません。")
+    expect(render({ query: { actions: [], size: 20, page: 1 }, any: false, total: 0, page: 1, choices: [], events: [] })).toContain("まだありません。")
   })
 })

@@ -20,8 +20,8 @@ const GIB = 1024 ** 3
 const TIB = 1024 ** 4
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
-const MARK = "実行の設定が、調整した内容と違うホストがあります"
-const STATUSES = /調整した内容と同じ|調整した内容と違う|調整した内容に無いホスト|写しが届いていない/
+const MARK = "保存した設定と違うホストがあります"
+const STATUSES = /保存した設定と同じ|保存した設定と違う|保存した設定に無い|未受信/
 
 test.beforeEach(async () => {
   await removeEverythingOfTheTests()
@@ -127,7 +127,9 @@ test("an owner writes links, changes their order, and the overview shows them; a
   const name = (row: number) => page.getByRole("textbox", { name: `名前 (${row} 行目のリンク)` })
   const url = (row: number) => page.getByRole("textbox", { name: `URL (${row} 行目のリンク)` })
   const add = page.getByRole("button", { name: "リンクを追加" })
-  const save = page.getByRole("button", { name: "保存", exact: true })
+  // The screen has another button of the same name, for the name of the service.
+  const save = page.locator("form").filter({ has: add }).getByRole("button", { name: "保存", exact: true })
+  await expect(save).toBeDisabled()
 
   await add.click()
   await name(1).fill("repository")
@@ -139,6 +141,8 @@ test("an owner writes links, changes their order, and the overview shows them; a
   await expect(name(1)).toHaveValue("戻す手順")
   await save.click()
   await expect(page.getByRole("status")).toContainText("関連リンクを保存しました")
+  // Nothing is left to save.
+  await expect(save).toBeDisabled()
 
   const links = page.getByRole("listitem").getByRole("link", { name: /新しいタブで開きます/ })
   const expectStored = async () => {
@@ -186,17 +190,17 @@ test("an owner ends a service and takes the end back, and both are on the record
   await expect(dialog).toBeHidden()
   await page.reload()
   await expect(heading(page, label)).toContainText("成功")
-  await expect(page.getByRole("button", { name: "終了を取り消す" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "終了を取り消し" })).toHaveCount(0)
 
   await endService(page, id)
   await expect(heading(page, label)).toContainText("終了")
-  await expect(page.getByText(/このサービスは、\d{4}\/\d{2}\/\d{2} \d{2}:\d{2} に終了にしました/)).toBeVisible()
-  await expect(page.getByText("実行が届いています")).toHaveCount(0)
+  await expect(page.getByText(/\d{4}\/\d{2}\/\d{2} \d{2}:\d{2} に終了しました。/)).toBeVisible()
+  await expect(page.getByText("で実行されています")).toHaveCount(0)
   await page.goto("/")
   await expect(page.getByRole("row").filter({ hasText: label })).toContainText("終了")
 
   await open(page, `/services/${id}/settings`)
-  await page.getByRole("button", { name: "終了を取り消す" }).click()
+  await page.getByRole("button", { name: "終了を取り消し" }).click()
   await expect(page.getByRole("status")).toContainText("サービスの終了を取り消しました")
   await expect(heading(page, label)).toContainText("成功")
   await expect(page.getByRole("button", { name: "サービスを終了", exact: true })).toBeVisible()
@@ -204,8 +208,9 @@ test("an owner ends a service and takes the end back, and both are on the record
   await makeAdmin(ADMIN)
   const admin = await signedIn(browser, ADMIN, baseURL)
   await admin.goto("/admins/events")
-  for (const operation of ["サービスを終了にする", "サービスの終了を取り消す"]) {
-    await expect(admin.getByRole("row").filter({ hasText: operation }).filter({ hasText: label })).toContainText("E2E Owner A (e2e-owner-a)")
+  for (const operation of ["サービスを終了", "サービスの終了を取り消し"]) {
+    const row = admin.getByRole("row").filter({ has: admin.getByRole("cell", { name: operation, exact: true }) }).filter({ hasText: label })
+    await expect(row).toContainText("E2E Owner A (e2e-owner-a)")
   }
 })
 
@@ -220,27 +225,27 @@ test("a run that arrives after the end is said on the overview, in the settings 
   const admin = await signedIn(browser, ADMIN, baseURL)
   await admin.goto("/destinations/e2e-late")
   const usage = admin.getByRole("row").filter({ hasText: label })
-  await expect(usage).toContainText("終了")
-  await expect(usage).not.toContainText("終了の後に、実行が届いた")
+  await expect(usage).toContainText(`${formatDay(new Date().toISOString())} 終了`)
+  await expect(usage).not.toContainText("終了後も実行中")
   await tab(page, "概要").click()
   await expect(page.getByRole("table", { name: "直近の実行" })).toBeVisible()
-  await expect(page.getByText("実行が届いています")).toHaveCount(0)
+  await expect(page.getByText("で実行されています")).toHaveCount(0)
 
   await send(page, config, { ago: HOUR, destination: "e2e-late" })
 
   await page.reload()
-  await expect(page.getByText("サービスを終了にした後に、実行が届いています (最後は、ホスト e2e-host が")).toBeVisible()
+  await expect(page.getByText("終了後も、ホスト e2e-host で実行されています")).toBeVisible()
   await expect(heading(page, label)).toContainText("終了")
   await tab(page, "設定").click()
-  await expect(page.getByText("終了にした後に、実行が届いています (最後は、ホスト e2e-host が")).toBeVisible()
+  await expect(page.getByText("終了後も、ホスト e2e-host で実行されています")).toBeVisible()
   await admin.reload()
-  await expect(usage).toContainText("終了の後に、実行が届いた")
+  await expect(usage).toContainText("終了後も実行中")
 })
 
 test("the overview draws the sizes over the chosen period, and the list says the growth of a day", async ({ browser, baseURL }) => {
   const { page, id, config } = await ownService(browser, baseURL, "e2e の大きさ")
   await open(page, `/services/${id}`)
-  await expect(page.getByRole("img", { name: /合計の大きさの移り変わり/ })).toHaveCount(0)
+  await expect(page.getByRole("img", { name: /サイズの推移/ })).toHaveCount(0)
   await expect(page.getByRole("navigation", { name: "図の期間" })).toHaveCount(0)
 
   await send(page, config, { ago: 40 * DAY, bytes: TIB })
@@ -255,19 +260,17 @@ test("the overview draws the sizes over the chosen period, and the list says the
   await send(page, young, { ago: HOUR, bytes: 2 * TIB })
 
   await page.goto("/")
-  const list = page.getByRole("table", { name: "サービスの一覧" })
-  await expect(list.getByRole("columnheader").nth(5)).toHaveText("1 日に増える量")
+  const list = page.getByRole("table", { name: "Services" })
+  await expect(list.getByRole("columnheader").nth(5)).toHaveText("増加量/日")
   const growth = (label: string) => list.getByRole("row").filter({ hasText: label }).getByRole("cell").nth(5)
-  await expect(growth("e2e の大きさ")).toHaveText("1.00 GiB")
+  await expect(growth("e2e の大きさ")).toHaveText("+1.00 GiB")
   await expect(growth("e2e の減るサービス")).toHaveText("−33.0 GiB")
-  await expect(growth("e2e の若いサービス")).toHaveText("–")
+  await expect(growth("e2e の若いサービス")).toHaveText("")
 
   const errors = watchErrors(page)
   await open(page, `/services/${id}`)
-  await expect(page.getByRole("img", { name: "合計の大きさの移り変わり (直近 90 日)" })).toBeVisible()
-  const number = (name: RegExp) => page.locator("dt").filter({ hasText: name }).locator("xpath=following-sibling::dd")
-  await expect(number(/^合計の大きさ$/)).toHaveText("1.03 TiB")
-  await expect(number(/^1 日に増える量/)).toHaveText("1.00 GiB")
+  await expect(page.getByRole("img", { name: "サイズの推移 (直近 90 日)" })).toBeVisible()
+  await expect(page.getByText("合計 1.03 TiB、直近 31 日で +1.00 GiB/日", { exact: true })).toBeVisible()
   const periods = page.getByRole("navigation", { name: "図の期間" })
   await expect(periods.getByRole("link")).toHaveText(["30 日", "90 日", "1 年"])
   await expect(periods.getByRole("link", { name: "90 日" })).toHaveAttribute("aria-current", "true")
@@ -277,11 +280,11 @@ test("the overview draws the sizes over the chosen period, and the list says the
     await expect(page).toHaveURL(new RegExp(`/services/${id}\\?days=${days}$`))
     await expect(periods.getByRole("link", { name: period })).toHaveAttribute("aria-current", "true")
     await expect(periods.locator("[aria-current]")).toHaveCount(1)
-    await expect(page.getByRole("img", { name: `合計の大きさの移り変わり (直近 ${period})` })).toBeVisible()
+    await expect(page.getByRole("img", { name: `サイズの推移 (直近 ${period})` })).toBeVisible()
   }
 
   await page.getByText("値を表で見る").click()
-  const table = page.getByRole("table", { name: "合計の大きさの移り変わり (直近 30 日) (表)" })
+  const table = page.getByRole("table", { name: "サイズの推移 (直近 30 日) (表)" })
   // The heading and one row for each day.
   await expect(table.getByRole("row")).toHaveCount(31)
   await expect(table.getByRole("row").nth(1)).toContainText(formatDay(new Date().toISOString()))
@@ -290,7 +293,7 @@ test("the overview draws the sizes over the chosen period, and the list says the
   await expect(table.getByRole("row").nth(30)).toContainText("1.00 TiB")
 
   // The readout under the pointer is drawn with no inline style too.
-  await page.getByRole("img", { name: /合計の大きさの移り変わり/ }).hover()
+  await page.getByRole("img", { name: /サイズの推移/ }).hover()
   await expect(page.locator("[style]")).toHaveCount(0)
   expect(errors).toStrictEqual([])
 })
@@ -315,17 +318,25 @@ test("a copy that differs from the plan is shown with its lines and a mark, unti
 
   const errors = watchErrors(page)
   const copies = page.locator("#copies")
-  const host = copies.getByRole("group", { name: "ホスト e2e-host の写し" })
-  const lines = copies.getByRole("region", { name: "e2e-host の写しと、調整した内容との違い" })
-  const marked = tab(page, `ホストへの導入 (${MARK})`)
-  await expect(host).toContainText("写しが届いていない")
-  await expect(tab(page, "ホストへの導入")).toBeVisible()
+  const host = copies.getByRole("group", { name: "ホスト e2e-host の現在の設定" })
+  const lines = copies.getByRole("region", { name: "e2e-host の現在の設定と、保存した設定の違い" })
+  const whole = host.getByRole("region", { name: "e2e-host の現在の設定", exact: true })
+  const marked = tab(page, `導入 (${MARK})`)
+  await expect(host).toContainText("未受信")
+  await expect(tab(page, "導入")).toBeVisible()
 
   await send(page, config, { ago: 2 * HOUR, destination: "e2e-copy" })
   await open(page, `/services/${id}`)
   await expect(marked).toBeVisible()
   await marked.click()
-  await expect(host).toContainText("調整した内容と違う")
+  await expect(host).toContainText("保存した設定と違う")
+  // What the mark on the tab is about is above the steps.
+  const parts = page.getByRole("heading", { name: /^(ホストの現在の設定|導入の手順)$/ })
+  await expect(parts).toHaveText(["ホストの現在の設定", "導入の手順"])
+  // The lines that differ come first, and the whole copy is behind them.
+  await expect(whole).toBeHidden()
+  await host.getByText("zuke.json を表示").click()
+  await expect(whole).toContainText("\"keep_snapshots\": 3")
   await expect(lines).toContainText(/- +"keep_snapshots": 3,/)
   await expect(lines).toContainText(/\+ +"keep_snapshots": 30,/)
   await expect(copies).not.toContainText(config.server.token)
@@ -335,26 +346,28 @@ test("a copy that differs from the plan is shown with its lines and a mark, unti
   const admin = await signedIn(browser, ADMIN, baseURL)
   await admin.goto(`/services/${id}/setup`)
   const seen = admin.locator("#copies")
-  await expect(seen.getByRole("group", { name: "ホスト e2e-host の写し" })).toContainText("調整した内容と違う")
-  await expect(seen.getByRole("region", { name: "e2e-host の写しと、調整した内容との違い" })).toContainText(/\+ +"keep_snapshots": 30,/)
-  await expect(tab(admin, `ホストへの導入 (${MARK})`)).toBeVisible()
+  await expect(seen.getByRole("group", { name: "ホスト e2e-host の現在の設定" })).toContainText("保存した設定と違う")
+  await expect(seen.getByRole("region", { name: "e2e-host の現在の設定と、保存した設定の違い" })).toContainText(/\+ +"keep_snapshots": 30,/)
+  await expect(tab(admin, `導入 (${MARK})`)).toBeVisible()
   expect(await admin.content()).not.toContain(config.server.token)
 
   // The host puts the file of the screen in place, and its next run sends it without the token.
-  const file = JSON.parse(await page.getByRole("region", { name: "e2e-host の実行の設定", exact: true }).innerText()) as { server: { token?: string } }
+  const file = JSON.parse(await page.getByRole("region", { name: "e2e-host の zuke.json", exact: true }).innerText()) as { server: { token?: string } }
   expect(file.server.token).toBe(config.server.token)
   delete file.server.token
   await send(page, config, { ago: HOUR, config: file })
   await page.reload()
-  await expect(host).toContainText("調整した内容と同じ")
+  await expect(host).toContainText("保存した設定と同じ")
   await expect(lines).toHaveCount(0)
+  await expect(whole).toBeHidden()
+  await expect(parts).toHaveText(["導入の手順", "ホストの現在の設定"])
   await expect(page.getByText(MARK)).toHaveCount(0)
 
   await send(page, config, { ago: HOUR, host: "e2e-other" })
   await page.reload()
   // A host that the plan does not have is said to be one, and the tab is not marked for it: its copy never goes away.
-  await expect(copies.getByRole("group", { name: "ホスト e2e-other の写し" })).toContainText("調整した内容に無いホスト")
-  await expect(host).toContainText("調整した内容と同じ")
+  await expect(copies.getByRole("group", { name: "ホスト e2e-other の現在の設定" })).toContainText("保存した設定に無い")
+  await expect(host).toContainText("保存した設定と同じ")
   await expect(page.getByText(MARK)).toHaveCount(0)
   expect(errors).toStrictEqual([])
 })
@@ -365,8 +378,9 @@ test("a service with no plan shows the copy of its host with no comparison and n
   await page.goto(`/services/${id}/setup`)
 
   const copies = page.locator("#copies")
-  await expect(copies.getByRole("group", { name: "ホスト e2e-host の写し" })).toBeVisible()
-  await expect(copies.getByRole("region", { name: "e2e-host の実行の設定の写し" })).toContainText("\"keep_snapshots\": 3")
+  await expect(copies.getByRole("group", { name: "ホスト e2e-host の現在の設定" })).toBeVisible()
+  await copies.getByText("zuke.json を表示").click()
+  await expect(copies.getByRole("region", { name: "e2e-host の現在の設定", exact: true })).toContainText("\"keep_snapshots\": 3")
   await expect(copies).not.toContainText(STATUSES)
   await expect(copies).not.toContainText(config.server.token)
   await expect(page.getByText(MARK)).toHaveCount(0)

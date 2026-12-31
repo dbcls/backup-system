@@ -17,7 +17,7 @@ import { branchKey, type Choosing, Tree, UnknownDirectories } from "~/plan/scree
 import type { DirectoryRow, PlanScreen, TreeBranch } from "~/plan/screen-data"
 import { planScreen } from "~/plan/screen.server"
 import { ownedService } from "~/services/access.server"
-import { Button, Callout, Card, ConfirmButton, EmptyNotice, Instant, Lead, Mono, SectionHeading, Table, Td, TextLink, Th, Tr } from "~/ui"
+import { ArrowLink, Button, ButtonLink, Callout, Card, ConfirmButton, Instant, Lead, Mono, SectionHeading, StatusTag, Table, Td, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/service-plan"
 
@@ -44,7 +44,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   switch (form.get("intent")) {
     case "save": {
       const sent = parsePlanForm(form)
-      if (sent === null) return data<Answer>({ kind: "refused", message: "調整した内容を読めませんでした。画面を読み込み直してください。" }, { status: 400 })
+      if (sent === null) return data<Answer>({ kind: "refused", message: "入力内容を読み取れませんでした。画面を再読み込みしてください。" }, { status: 400 })
       const outcome = await savePlan(db, actor, service.id, sent.revision, sent.plan)
       if (outcome.saved) return redirect(`/services/${service.id}/setup`)
       if (outcome.stale) return data<Answer>({ kind: "stale" }, { status: 409 })
@@ -53,7 +53,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     case "delete-scan": {
       const scanId = form.get("scanId")
       if (typeof scanId !== "string" || !await deleteScan(db, service.id, scanId)) {
-        return data<Answer>({ kind: "refused", message: "その scan の結果は、すでに消されています。" }, { status: 410 })
+        return data<Answer>({ kind: "refused", message: "この scan 結果は、すでに削除されています。" }, { status: 410 })
       }
       return data<Answer>({ kind: "scan-removed" })
     }
@@ -194,16 +194,11 @@ function Workspace({ screen, plan, read, revision, dispatch, fetched, setFetched
           const scan = screen.scans.find((one) => one.id === tree.scanId)
           return (
             <Card key={tree.scanId}>
-              <SectionHeading>
-                {"directory の一覧 "}
-                <Mono>{`${tree.host}:${tree.root}`}</Mono>
-              </SectionHeading>
-              {scan?.depth != null && (
-                <div className="mt-2">
-                  <Lead>{`この scan の結果は、scan した directory の ${formatNumber(scan.depth)} 段下までの directory を持っています。`}</Lead>
-                </div>
-              )}
-              <div className="mt-3">
+              <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+                <SectionHeading><span className="break-all">{`${tree.host}:${tree.root}`}</span></SectionHeading>
+                {scan?.depth != null && <span className="text-fs-body-sm text-ink-soft">{`${formatNumber(scan.depth)} 階層まで scan 済み`}</span>}
+              </div>
+              <div className="mt-3.5">
                 <Tree tree={tree} branches={branches} open={open} loading={loading} failed={failed} onToggle={toggle} onMore={more} choosing={choosing} />
               </div>
             </Card>
@@ -212,7 +207,7 @@ function Workspace({ screen, plan, read, revision, dispatch, fetched, setFetched
 
         {estimate.unknown.length > 0 && (
           <Card>
-            <SectionHeading>scan の結果に無い directory</SectionHeading>
+            <SectionHeading>scan 結果に無い directory</SectionHeading>
             <div className="mt-2">
               <UnknownDirectories directories={estimate.unknown} choosing={choosing} />
             </div>
@@ -221,10 +216,7 @@ function Workspace({ screen, plan, read, revision, dispatch, fetched, setFetched
 
         <Card>
           <SectionHeading>ポリシー</SectionHeading>
-          <div className="mt-2">
-            <Lead>ポリシーは、写す間隔、起動する時刻、残す snapshot の数、保存先の組です。値を変えると、右の見積もりが変わります。</Lead>
-          </div>
-          <div className="mt-3">
+          <div className="mt-3.5">
             <Policies
               plan={plan}
               read={read.policies}
@@ -240,62 +232,59 @@ function Workspace({ screen, plan, read, revision, dispatch, fetched, setFetched
         </Card>
 
         <Card>
-          <SectionHeading>コピーの前のコマンド</SectionHeading>
+          <SectionHeading>事前コマンド</SectionHeading>
           <div className="mt-2">
-            <Lead>zuke run が、写す前に実行するコマンドです。crontab の行のコマンドと同じ書き方で、1 行で入力します。上の行から順に実行し、1 つでも失敗すると、何も写さずに、失敗として終わります。全てのポリシーのコマンドを、ポリシーごとのコマンドより先に実行します。</Lead>
-          </div>
-          <div className="mt-2">
-            <Lead>入力した値は、Zuke server が保存します。password のような秘密は入力せず、ホストのファイル (~/.pgpass や、コマンドが読む script) に置きます。</Lead>
+            <Lead>DB の dump など、コピーの前に上から順に実行するコマンドです。1 つでも失敗すると、コピーを中止します。password などの機密情報は書かず、ホストのファイル (~/.pgpass など) に置いてください。</Lead>
           </div>
           <div className="mt-4">
             <Commands plan={plan} problems={listed} dispatch={dispatch} />
           </div>
         </Card>
 
-        <Card>
-          {answer?.kind === "stale" && (
-            <div className="mb-3">
-              <Callout tone="critical" role="alert">別の担当者が、先に保存しています。画面を読み込み直してから、もう一度、調整してください。</Callout>
-            </div>
-          )}
-          {listed.length > 0 && (
-            <div className="mb-3">
-              <Callout tone="critical" role={problems.length === 0 ? "alert" : undefined}>
-                <p>次の内容は、保存できません。</p>
-                <ul className="mt-1 list-disc pl-5">
-                  {messages.map((message) => <li key={message}>{message}</li>)}
-                </ul>
-              </Callout>
-            </div>
-          )}
-          <Form method="post" className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <input type="hidden" name="intent" value="save" />
-            <input type="hidden" name="revision" value={revision} />
-            <input type="hidden" name="plan" value={JSON.stringify(plan)} />
-            <Button kind="primary" size="md" icon="save" disabled={problems.length > 0}>保存</Button>
-            <span className="text-fs-body-sm text-ink-soft">
-              {screen.saved === null
-                ? "まだ保存していません。"
-                : (
-                    <>
-                      {"最後に保存: "}
-                      <Instant iso={screen.saved.at} />
-                      、
-                      <Mono>{screen.saved.by}</Mono>
-                    </>
-                  )}
-              {changed && " 保存していない変更があります。"}
-            </span>
-          </Form>
-          <div className="mt-2">
-            <Lead>保存すると、ホストへの導入を開きます。保存しても、ホストの実行は変わりません。ホストの実行の設定を置き換えたときに、変わります。</Lead>
-          </div>
-        </Card>
+        {/* The page is long: what can be saved, and why it cannot, stay in sight at its foot. */}
+        <div data-sticky-foot="" className="sticky bottom-0 z-10 -mx-1 -mb-4 bg-surface-subtle px-1 pb-4">
+          <Card>
+            {answer?.kind === "stale" && (
+              <div className="mb-3">
+                <Callout tone="critical" role="alert">別の担当者が先に保存しました。画面を再読み込みしてから、もう一度変更してください。</Callout>
+              </div>
+            )}
+            {listed.length > 0 && (
+              <div className="mb-3">
+                <Callout tone="critical" role={problems.length === 0 ? "alert" : undefined}>
+                  <p>保存できません。次の点を直してください。</p>
+                  <ul className="mt-1 max-h-32 list-disc overflow-y-auto pl-5">
+                    {messages.map((message) => <li key={message}>{message}</li>)}
+                  </ul>
+                </Callout>
+              </div>
+            )}
+            <Form method="post" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <input type="hidden" name="intent" value="save" />
+              <input type="hidden" name="revision" value={revision} />
+              <input type="hidden" name="plan" value={JSON.stringify(plan)} />
+              <Button kind="primary" size="md" icon="save" disabled={problems.length > 0}>保存</Button>
+              <span className="text-fs-body-sm text-ink-soft">
+                {screen.saved === null
+                  ? "未保存"
+                  : (
+                      <>
+                        {"最後の保存: "}
+                        <Instant iso={screen.saved.at} />
+                        {` (${screen.saved.by})`}
+                      </>
+                    )}
+              </span>
+              {changed && <StatusTag tone="warning" mark="alert">未保存の変更あり</StatusTag>}
+            </Form>
+            <p className="mt-2 text-fs-label text-ink-soft">保存後、ホストの zuke.json と crontab を更新すると反映されます。</p>
+          </Card>
+        </div>
       </div>
 
       <div className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto">
         <Card>
-          <SectionHeading>保存先ごとの見積もり</SectionHeading>
+          <SectionHeading>見積もり</SectionHeading>
           <div className="mt-3">
             <Estimates destinations={shown} estimate={estimate} rate={screen.rate} priceLists={screen.priceLists} />
           </div>
@@ -323,57 +312,50 @@ export default function ServicePlan({ loaderData, actionData }: Route.ComponentP
   return (
     <>
       {actionData?.kind === "refused" && <Callout tone="critical" role="alert">{actionData.message}</Callout>}
-      {actionData?.kind === "scan-removed" && <Callout tone="ok" role="status">scan の結果を削除しました。</Callout>}
+      {actionData?.kind === "scan-removed" && <Callout tone="ok" role="status">scan 結果を削除しました。</Callout>}
 
       <Card>
-        <SectionHeading>scan の結果</SectionHeading>
+        <div className="flex items-center justify-between gap-4">
+          <SectionHeading>scan 結果</SectionHeading>
+          {screen.scans.length > 0 && <ArrowLink to={`${under}/setup#scan`}>scan の手順</ArrowLink>}
+        </div>
         {screen.scans.length === 0
           ? (
-              <>
-                <EmptyNotice>scan の結果は、まだ届いていません。</EmptyNotice>
-                <Lead>
-                  <TextLink to={`${under}/setup`}>ホストへの導入</TextLink>
-                  {" の手順 3 で、ホストの directory を scan します。"}
-                </Lead>
-              </>
+              <div className="mt-3 flex flex-col items-start gap-3">
+                <p className="text-fs-body-sm text-ink-mid">まだありません。ホストで scan を実行してください。</p>
+                <ButtonLink to={`${under}/setup#scan`} kind="primary" size="md" icon="arrow-right">scan の手順へ進む</ButtonLink>
+              </div>
             )
           : (
               <>
-                <div className="mt-2">
-                  <Lead>
-                    scan を足すときと、scan し直すときは、
-                    <TextLink to={`${under}/setup`}>ホストへの導入</TextLink>
-                    {" の手順 3 を行います。同じホストで重なる scan の結果は、新しいほうだけを使います。"}
-                  </Lead>
-                </div>
-                <div className="mt-3">
-                  <Table caption="届いた scan の結果">
+                <div className="mt-3.5">
+                  <Table caption="scan 結果">
                     <thead>
                       <tr>
                         <Th>ホスト</Th>
-                        <Th>scan した directory</Th>
-                        <Th>scan した時刻</Th>
-                        <Th align="right">directory の数</Th>
-                        <Th align="right">大きさ</Th>
+                        <Th>directory</Th>
+                        <Th>日時</Th>
+                        <Th align="right">directory 数</Th>
+                        <Th align="right">サイズ</Th>
                         <Th />
                       </tr>
                     </thead>
                     <tbody>
                       {screen.scans.map((one) => (
-                        <Tr key={one.id}>
-                          <Td nowrap><Mono>{one.host}</Mono></Td>
+                        <Tr key={one.id} middle={one.asideFor === null && one.unreadable === 0}>
+                          <Td nowrap>{one.host}</Td>
                           <Td>
                             <span className="break-all"><Mono>{one.root}</Mono></span>
                             {one.asideFor !== null && (
                               <span className="mt-0.5 block text-fs-label text-ink-soft">
-                                {"新しい "}
+                                {"より新しい "}
                                 <Mono>{one.asideFor}</Mono>
-                                {" の scan の結果と重なるので、directory の一覧と見積もりには使いません。"}
+                                {" の scan 結果に含まれるため、使用しません。"}
                               </span>
                             )}
                             {one.unreadable > 0 && (
                               <span className="mt-0.5 block text-fs-label text-warn-fg">
-                                {`読めなかった directory とファイルが ${formatNumber(one.unreadable)} 個あり、大きさは実際より小さいことがあります。`}
+                                {`読み取り不可が ${formatNumber(one.unreadable)} 個あります。サイズは、実際より小さい可能性があります。`}
                               </span>
                             )}
                           </Td>
@@ -386,11 +368,11 @@ export default function ServicePlan({ loaderData, actionData }: Route.ComponentP
                               icon="trash"
                               kind="quiet"
                               size="xs"
-                              title={`${one.host} の ${one.root} の scan の結果を削除しますか`}
+                              title="scan 結果を削除しますか"
                               confirm="削除"
                               fields={{ intent: "delete-scan", scanId: one.id }}
                             >
-                              削除すると、この scan の結果の directory は、一覧と見積もりから無くなります。directory に選んだポリシーは消えず、「scan の結果に無い directory」に並びます。ホストのデータは変わりません。
+                              {`${one.host}:${one.root} の scan 結果を削除します。選んだポリシーと、ホストのデータは残ります。`}
                             </ConfirmButton>
                           </Td>
                         </Tr>

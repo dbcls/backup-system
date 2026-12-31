@@ -4,9 +4,9 @@ import { Form } from "react-router"
 import type { DestinationType, PriceSource } from "~/db/schema"
 import { AWS_STORAGE_CLASSES } from "~/prices/storage-classes"
 import { MAX_LABEL } from "~/services/names"
-import { Button, ButtonLink, Card, Choice, ChoiceGroup, Fact, Facts, type IconName, Lead, Mono, SectionHeading, TextArea, TextField } from "~/ui"
+import { Button, ButtonLink, Card, Choice, ChoiceGroup, Fact, Facts, type IconName, Mono, SectionHeading, TextArea, TextField } from "~/ui"
 
-import { type DestinationErrors, type DestinationField, MAX_CAPACITY_TIB, MAX_DESCRIPTION, MAX_DESTINATION_NAME, TYPE_LABEL } from "./names"
+import { type DestinationErrors, type DestinationField, MAX_DESCRIPTION, MAX_DESTINATION_NAME, TYPE_LABEL } from "./names"
 
 /** What the boxes of the form start with: the text of each field, as the form sends it. */
 export type DestinationFormValues = Partial<Record<DestinationField, string>>
@@ -53,7 +53,8 @@ export function DestinationForm({ fixed, values, errors, submit, cancelTo }: Des
                   required
                   mono
                   error={error("name")}
-                  hint={`実行の設定の destination.name に書く値です。英数字と「.」「_」「-」で、${MAX_DESTINATION_NAME} 文字までです。登録の後は変えられません。`}
+                  placeholder="例: nii-object"
+                  hint="ホストの設定に書く名前です。英数字と . _ - を使えます。登録後は変更できません。"
                 />
               )
             : (
@@ -62,19 +63,15 @@ export function DestinationForm({ fixed, values, errors, submit, cancelTo }: Des
                     <Fact name="名前"><Mono>{fixed.name}</Mono></Fact>
                     <Fact name="種類">
                       {TYPE_LABEL[fixed.type]}
-                      {" ("}
-                      <Mono>{fixed.type}</Mono>
-                      )
                     </Fact>
                   </Facts>
-                  <p className="mt-2 text-fs-label text-ink-soft">名前と種類は、登録の後は変えられません。</p>
                 </div>
               )}
-          <TextField label="表示の名前" name="label" defaultValue={values.label} maxLength={MAX_LABEL} required error={error("label")} hint="画面に表示する名前です。後から変えられます。" />
+          <TextField label="表示名" name="label" defaultValue={values.label} maxLength={MAX_LABEL} required error={error("label")} placeholder="例: NII オブジェクトストレージ" />
           {fixed === null && (
             <ChoiceGroup legend="種類" error={error("type")}>
               {TYPES.map((one) => (
-                <Choice key={one} name="type" value={one} label={TYPE_LABEL[one]} sub={one} checked={type === one} onChoose={() => { setType(one) }} />
+                <Choice key={one} name="type" value={one} label={TYPE_LABEL[one]} checked={type === one} onChoose={() => { setType(one) }} />
               ))}
             </ChoiceGroup>
           )}
@@ -83,27 +80,24 @@ export function DestinationForm({ fixed, values, errors, submit, cancelTo }: Des
 
       <Card>
         <SectionHeading>接続先</SectionHeading>
-        <div className="mt-2">
-          <Lead>実行の設定の destination に書く値です。サービスの置き場は、Zuke server が、サービスの id で決めます。</Lead>
-        </div>
         <div className="mt-4 flex flex-col gap-5">
           {type === "s3" && (
             <>
-              <TextField label="endpoint" name="endpoint" defaultValue={values.endpoint} required mono error={error("endpoint")} hint="https://<host> か https://<host>:<port> の形で入力します。" />
+              <TextField label="endpoint" name="endpoint" defaultValue={values.endpoint} required mono error={error("endpoint")} placeholder="https://s3.example.jp" />
               <TextField label="bucket" name="bucket" defaultValue={values.bucket} required mono width="short" error={error("bucket")} />
-              <TextField label="prefix" name="prefix" defaultValue={values.prefix} mono error={error("prefix")} hint="省略できます。サービスの置き場は、prefix の下の、サービスの id です。" />
-              <TextField label="region" name="region" defaultValue={values.region} mono width="short" error={error("region")} hint="省略できます。AWS では ap-northeast-1 のように入力します。" />
-              <TextField label="storage class" name="storageClass" defaultValue={values.storageClass} mono width="short" error={error("storageClass")} hint="省略できます。AWS では STANDARD_IA のように入力します。" />
+              <TextField label="prefix" name="prefix" defaultValue={values.prefix} mono optional error={error("prefix")} hint="この下に、サービスごとの directory を作ります。" />
+              <TextField label="region" name="region" defaultValue={values.region} mono width="short" error={error("region")} optional placeholder="例: ap-northeast-1" />
+              <TextField label="storage class" name="storageClass" defaultValue={values.storageClass} mono width="short" error={error("storageClass")} optional placeholder="例: STANDARD_IA" />
             </>
           )}
           {type === "remote" && (
             <>
-              <TextField label="host" name="host" defaultValue={values.host} required mono width="short" error={error("host")} hint="担当者が、ホストの ssh の設定のファイルに書く名前です。" />
-              <TextField label="path" name="path" defaultValue={values.path} required mono error={error("path")} hint="相手のホストの directory です。サービスの置き場は、path の下の、サービスの id です。" />
+              <TextField label="host" name="host" defaultValue={values.host} required mono width="short" error={error("host")} hint="~/.ssh/config の Host に書く名前です。" />
+              <TextField label="path" name="path" defaultValue={values.path} required mono error={error("path")} hint="この下に、サービスごとの directory を作ります。" />
             </>
           )}
           {type === "local" && (
-            <TextField label="path" name="path" defaultValue={values.path} required mono error={error("path")} hint="ホストに mount されたパスです。サービスの置き場は、path の下の、サービスの id です。" />
+            <TextField label="path" name="path" defaultValue={values.path} required mono error={error("path")} hint="この下に、サービスごとの directory を作ります。" />
           )}
         </div>
       </Card>
@@ -118,41 +112,44 @@ export function DestinationForm({ fixed, values, errors, submit, cancelTo }: Des
             inputMode="decimal"
             width="short"
             error={error("capacity")}
-            hint={`上限が無い保存先では、空にします。${MAX_CAPACITY_TIB.toLocaleString("ja-JP")} TiB まで入力できます。`}
+            optional
+            placeholder="上限なし"
           />
-          <ChoiceGroup legend="単価の決め方" error={error("priceSource")}>
-            <Choice name="priceSource" value="manual" label="単価を入力する" sub="費用がかからない保存先では、0 を入力します。" checked={shownSource === "manual"} onChoose={() => { setSource("manual") }} />
-            {type === "s3" && (
-              <Choice
-                name="priceSource"
-                value="aws"
-                label="AWS の price list から取得する"
-                sub={`region と storage class から、Zuke server が単価を決めます。storage class は、${AWS_STORAGE_CLASSES.join("、")} のどれかです。`}
-                checked={shownSource === "aws"}
-                onChoose={() => { setSource("aws") }}
-              />
-            )}
-          </ChoiceGroup>
+          {type === "s3"
+            ? (
+                <ChoiceGroup legend="単価" error={error("priceSource")}>
+                  <Choice name="priceSource" value="manual" label="手入力" checked={shownSource === "manual"} onChoose={() => { setSource("manual") }} />
+                  <Choice
+                    name="priceSource"
+                    value="aws"
+                    label="AWS の price list から取得"
+                    sub={`対応する storage class: ${AWS_STORAGE_CLASSES.join("、")}`}
+                    checked={shownSource === "aws"}
+                    onChoose={() => { setSource("aws") }}
+                  />
+                </ChoiceGroup>
+              )
+            : <input type="hidden" name="priceSource" value="manual" />}
           {shownSource === "manual" && (
             <>
-              <TextField label="保存の単価 (円/TiB/月)" name="storagePrice" defaultValue={values.storagePrice ?? "0"} inputMode="decimal" required width="short" error={error("storagePrice")} hint="1 TiB を 1 か月置く費用です。" />
-              <TextField label="戻すときの単価 (円/TiB)" name="restorePrice" defaultValue={values.restorePrice ?? "0"} inputMode="decimal" required width="short" error={error("restorePrice")} hint="1 TiB を取り出す費用です。" />
+              <TextField label="保存単価 (円/TiB/月)" name="storagePrice" defaultValue={values.storagePrice ?? "0"} inputMode="decimal" required width="short" error={error("storagePrice")} />
+              <TextField label="復元単価 (円/TiB)" name="restorePrice" defaultValue={values.restorePrice ?? "0"} inputMode="decimal" required width="short" error={error("restorePrice")} />
             </>
           )}
         </div>
       </Card>
 
       <Card>
-        <SectionHeading>使い方の説明</SectionHeading>
+        <SectionHeading>使い方</SectionHeading>
         <div className="mt-4">
           <TextArea
-            label="担当者に表示する説明"
+            label="担当者への説明"
             name="description"
             defaultValue={values.description}
             maxLength={MAX_DESCRIPTION}
             rows={6}
             error={error("description")}
-            hint="鍵の頼み方、向いているデータ、注意することを書きます。保存先の詳細に、書いたまま表示します。"
+            placeholder="例: 鍵の入手方法、向いているデータ、注意点"
           />
         </div>
         <div className="mt-6 flex items-center gap-2">

@@ -4,7 +4,7 @@
 
 ## 置くもの
 
-サービスの置き場の下に、ポリシーごとの directory を作る。ポリシーごとに、残す snapshot の数と保存先が違うためである。
+サービスの置き場の下に、ポリシーごとの directory を作る。ポリシーごとに、保持数と保存先が違うためである。
 
 ```
 <place of the service>/<name of the policy>/

@@ -35,6 +35,18 @@ export function formatDay(value: string): string {
 }
 
 /**
+ * The days that something lasts: `12/02 〜 12/31`, or `12/31` for one day.
+ * The year is written when one of the days is not in the year of `now`.
+ */
+export function formatDays(from: string, to: string, now: string): string {
+  const [first, last, today] = [formatDay(from), formatDay(to), formatDay(now)]
+  const year = today.slice(0, 5)
+  const short = first.startsWith(year) && last.startsWith(year)
+  const written = (day: string) => short ? day.slice(5) : day
+  return first === last ? written(first) : `${written(first)} 〜 ${written(last)}`
+}
+
+/**
  * An amount of yen with about three digits that say something: `23,876`,
  * `829`, `16.2`, `0.76`, `0`. A unit price for one TiB is a whole number of
  * yen, and one for a thousand requests is a part of a yen. The zeros at the
@@ -72,11 +84,11 @@ export function formatSize(bytes: number): string {
 
 /**
  * A size that can be less than nothing, as what a service grew by in a day:
- * `2.31 GiB`, `0 B`, `−1.52 GiB`. The sign is a minus sign and not a hyphen.
+ * `+2.31 GiB`, `0 B`, `−1.52 GiB`. The sign is a minus sign and not a hyphen.
  */
 export function formatSignedSize(bytes: number): string {
   const whole = Math.round(bytes)
-  return whole < 0 ? `−${formatSize(-whole)}` : formatSize(whole)
+  return whole < 0 ? `−${formatSize(-whole)}` : whole > 0 ? `+${formatSize(whole)}` : formatSize(0)
 }
 
 const DURATION = /^(?:\d+[smhd])+$/
@@ -118,6 +130,13 @@ export function formatDuration(seconds: number): string {
     if (count > 0) parts.push(`${formatNumber(count)} ${unit.name}`)
   }
   return parts.join(" ")
+}
+
+const INTERVALS = new Map([[86_400, "毎日"], [7 * 86_400, "毎週"], [31 * 86_400, "毎月"]])
+
+/** How often something is done that waits `seconds` between two times: `毎日`, `毎週`, `3 日ごと`. */
+export function formatInterval(seconds: number): string {
+  return INTERVALS.get(seconds) ?? `${formatDuration(seconds)}ごと`
 }
 
 const SNAPSHOT = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/

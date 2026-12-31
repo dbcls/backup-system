@@ -8,7 +8,6 @@ export default [
   route("auth/login", "routes/auth-login.ts"),
   route("auth/callback", "routes/auth-callback.ts"),
   route("auth/logout", "routes/auth-logout.ts"),
-  route("services/new", "routes/services-new.tsx"),
   route("services/:id", "routes/service.tsx", [
     index("routes/service-overview.tsx"),
     route("runs", "routes/service-runs.tsx"),

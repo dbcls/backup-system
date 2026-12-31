@@ -10,7 +10,7 @@
  * has INSERT and SELECT on it and nothing else (`db/grants.server.ts`).
  */
 
-import { desc, sql } from "drizzle-orm"
+import { count, desc, inArray, sql } from "drizzle-orm"
 
 import type { Executor } from "~/db/client.server"
 import { event, type EventAction, type EventSubjectType } from "~/db/schema"
@@ -73,7 +73,19 @@ export interface EventRecord {
   detail: Record<string, unknown>
 }
 
-/** The newest records first, `limit` of them at most. */
-export async function listEvents(db: Executor, limit: number): Promise<EventRecord[]> {
-  return db.select().from(event).orderBy(desc(event.occurredAt), desc(event.id)).limit(limit)
+/** The records of the operations of the given kinds, or of every kind, the newest first, from the given position. */
+export async function listEvents(db: Executor, page: { offset: number, limit: number }, actions: EventAction[] = []): Promise<EventRecord[]> {
+  return db
+    .select()
+    .from(event)
+    .where(actions.length === 0 ? undefined : inArray(event.action, actions))
+    .orderBy(desc(event.occurredAt), desc(event.id))
+    .limit(page.limit)
+    .offset(page.offset)
+}
+
+/** How many records there are of each kind of operation. A kind with no record is not in it. */
+export async function countEvents(db: Executor): Promise<Map<EventAction, number>> {
+  const rows = await db.select({ action: event.action, count: count() }).from(event).groupBy(event.action)
+  return new Map(rows.map((row) => [row.action, row.count]))
 }

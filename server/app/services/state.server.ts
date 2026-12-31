@@ -19,6 +19,7 @@ import { hostConfig, run } from "~/db/schema"
 import { COPY_SHOWN_CHARS } from "./config-copy"
 import { sentCopy } from "./config-diff"
 
+import type { HistoryQuery, RunGroup, ShownStatus } from "./history"
 import { type CurrentPolicy, type PairRuns, type RunFacts, type ServiceSummary, type SizedRun, summarize } from "./status"
 
 export const HOSTS_READ = 50
@@ -191,13 +192,36 @@ export interface RunLine {
   finishedAt: Date | null
   destination: string | null
   reason: string | null
+  /** How many files the run could not copy. Null for a run that said nothing of them. */
+  failedFiles: number | null
   sentBytes: number | null
   currentBytes: number | null
   historyBytes: number | null
 }
 
-/** The runs of a service, newest first, from the given position. */
-export async function runsOf(db: Executor, serviceId: string, page: { offset: number, limit: number }): Promise<RunLine[]> {
+/** The three problems that leave a file out of the copy. A file that changed while it was read is copied. */
+const FAILED_FILES = sql<number | null>`(${run.problemsUnreadable} + ${run.problemsNameTooLong} + ${run.problemsMissingAtDestination})`.mapWith((value) => value === null ? null : Number(value))
+
+/** How many files each of the runs could not copy, by the id of the run. A run that said nothing of them is not in it. */
+export async function failedFilesOf(db: Executor, runIds: string[]): Promise<Map<string, number>> {
+  if (runIds.length === 0) return new Map()
+  const rows = await db.select({ id: run.id, files: FAILED_FILES }).from(run).where(inArray(run.id, runIds))
+  return new Map(rows.flatMap((row) => row.files === null ? [] : [[row.id, row.files] as const]))
+}
+
+/** The result that the screens show for a run. */
+function shownStatus(db: Executor): SQL<ShownStatus> {
+  return sql<ShownStatus>`case when ${stoppedOnTheWay(db)} then 'stopped' else ${run.status}::text end`
+}
+
+/** The runs of a service that pass the conditions, newest first, from the given position. */
+export async function runsOf(
+  db: Executor,
+  serviceId: string,
+  page: { offset: number, limit: number },
+  only: Partial<Pick<HistoryQuery, "statuses" | "policies" | "hosts">> = {},
+): Promise<RunLine[]> {
+  const { statuses = [], policies = [], hosts = [] } = only
   return db
     .select({
       id: run.id,
@@ -209,20 +233,31 @@ export async function runsOf(db: Executor, serviceId: string, page: { offset: nu
       finishedAt: run.finishedAt,
       destination: run.destination,
       reason: run.reason,
+      failedFiles: FAILED_FILES,
       sentBytes: run.sentBytes,
       currentBytes: run.currentBytes,
       historyBytes: run.historyBytes,
     })
     .from(run)
-    .where(eq(run.serviceId, serviceId))
+    .where(and(
+      eq(run.serviceId, serviceId),
+      statuses.length === 0 ? undefined : inArray(shownStatus(db), statuses),
+      policies.length === 0 ? undefined : inArray(run.policy, policies),
+      hosts.length === 0 ? undefined : inArray(run.host, hosts),
+    ))
     .orderBy(desc(run.startedAt), desc(run.id))
     .limit(page.limit)
     .offset(page.offset)
 }
 
-export async function countRuns(db: Executor, serviceId: string): Promise<number> {
-  const [counted] = await db.select({ total: count() }).from(run).where(eq(run.serviceId, serviceId))
-  return counted?.total ?? 0
+/** How many runs a service has of each host, policy and result. */
+export async function runGroups(db: Executor, serviceId: string): Promise<RunGroup[]> {
+  const status = shownStatus(db).as("shown_status")
+  const runs = db.select({ host: run.host, policy: run.policy, status }).from(run).where(eq(run.serviceId, serviceId)).as("runs")
+  return db
+    .select({ host: runs.host, policy: runs.policy, status: runs.status, count: count() })
+    .from(runs)
+    .groupBy(runs.host, runs.policy, runs.status)
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

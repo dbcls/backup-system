@@ -35,8 +35,6 @@ function Line({ label, series, part = false, children }: LineProps) {
   )
 }
 
-const TYPE: Record<PlanDestination["type"], string> = { s3: "s3", remote: "remote", local: "local" }
-
 interface DestinationProps {
   destination: PlanDestination
   estimate: DestinationEstimate
@@ -47,7 +45,7 @@ function Destination({ destination, estimate }: DestinationProps) {
   const { cost } = estimate
   const parts: MeterPart[] = [
     { series: "other", value: estimate.othersBytes, title: `他のサービス ${sizeText(estimate.othersBytes)}` },
-    { series: "left", value: estimate.leftBytes, title: `調整した内容に無いデータ ${sizeText(estimate.leftBytes)}` },
+    { series: "left", value: estimate.leftBytes, title: `その他のポリシー ${sizeText(estimate.leftBytes)}` },
     ...estimate.policies.map((one) => ({ series: one.policy.slot, value: totalBytes(one.usage), title: `${one.policy.name} ${sizeText(totalBytes(one.usage))}` })),
   ]
   const held = estimate.othersBytes + estimate.leftBytes + estimate.plannedBytes
@@ -56,60 +54,69 @@ function Destination({ destination, estimate }: DestinationProps) {
     <section aria-label={`${destination.label} の見積もり`} className="border-t border-brand-soft py-3 first:border-t-0 first:pt-0">
       <h3 className="flex flex-wrap items-center gap-1.5 text-fs-body-sm font-bold text-ink">
         <TextLink to={`/destinations/${destination.name}`}>{destination.label}</TextLink>
-        <Tag>{TYPE[destination.type]}</Tag>
-        {destination.closed && <Tag>新しく選べない</Tag>}
+        {destination.closed && <Tag>新規選択停止中</Tag>}
       </h3>
       {destination.capacityBytes !== null && (
         <div className="mt-2">
-          <PartsMeter parts={parts} max={destination.capacityBytes} label={`${destination.label} の容量 ${sizeText(destination.capacityBytes)} のうち、${sizeText(held)} を使う見積もり`} />
+          <PartsMeter parts={parts} max={destination.capacityBytes} label={`${destination.label} の容量 ${sizeText(destination.capacityBytes)} のうち ${sizeText(held)} を使用する見込み`} />
         </div>
       )}
       <dl className="mt-1.5">
-        {estimate.policies.map((one) => (
-          <div key={one.policy.id}>
-            <Line label={one.policy.name} series={one.policy.slot}>{sizeText(totalBytes(one.usage))}</Line>
-            <Line label="最新の写し" part>{sizeText(one.usage.latestBytes)}</Line>
-            <Line label="過去の時点の内容" part>{sizeText(one.usage.historyBytes)}</Line>
-          </div>
-        ))}
+        {estimate.policies.map((one) => <Line key={one.policy.id} label={one.policy.name} series={one.policy.slot}>{sizeText(totalBytes(one.usage))}</Line>)}
+        {estimate.leftBytes > 0 && <Line label="その他のポリシー" series="left">{sizeText(estimate.leftBytes)}</Line>}
         <Line label="他のサービス" series="other">{sizeText(estimate.othersBytes)}</Line>
-        {estimate.leftBytes > 0 && <Line label="このサービスの、調整した内容に無いデータ" series="left">{sizeText(estimate.leftBytes)}</Line>}
-        <Line label="容量">{destination.capacityBytes === null ? "上限なし" : sizeText(destination.capacityBytes)}</Line>
-        {estimate.freeBytes !== null && estimate.freeBytes >= 0 && <Line label="空き">{sizeText(estimate.freeBytes)}</Line>}
+        <Line label="空き / 容量">
+          {destination.capacityBytes === null
+            ? "上限なし"
+            : `${sizeText(Math.max(0, estimate.freeBytes ?? 0))} / ${sizeText(destination.capacityBytes)}`}
+        </Line>
       </dl>
       {estimate.freeBytes !== null && estimate.freeBytes < 0 && (
-        <p className="mt-1"><StatusTag tone="critical" mark="cross">{`容量が ${sizeText(-estimate.freeBytes)} 足りない`}</StatusTag></p>
+        <p className="mt-1"><StatusTag tone="critical" mark="cross">{`容量不足 ${sizeText(-estimate.freeBytes)}`}</StatusTag></p>
       )}
 
       {estimate.policies.length > 0 && (
-        cost === null
-          ? <p className="mt-2 text-fs-label text-ink-soft">単価が分からないので、費用を出せません。</p>
-          : (
-              <dl className="mt-2 border-t border-brand-soft pt-2">
-                <Line label="月の費用">{yen(cost.monthlyYen)}</Line>
-                {cost.monthly !== null && (
-                  <>
-                    <Line label="保存" part>{yen(cost.monthly.storageYen)}</Line>
-                    <Line label="最低の保存期間の分" part>{yen(cost.monthly.minDurationYen)}</Line>
-                    <Line label="128 KiB より小さい object の分" part>{`${yen(cost.monthly.smallObjectYen)}${cost.monthly.smallIsUpperBound ? " まで" : ""}`}</Line>
-                    <Line label="request" part>{yen(cost.monthly.requestYen)}</Line>
-                  </>
-                )}
-                {cost.firstRunYen !== null && <Line label="初回の実行の request">{yen(cost.firstRunYen)}</Line>}
-                <Line label="全体を 1 回戻す費用">{yen(cost.restoreYen)}</Line>
-                {cost.restore !== null && (
-                  <>
-                    <Line label="取り出し" part>{yen(cost.restore.retrievalYen)}</Line>
-                    <Line label="AWS の外への転送" part>{yen(cost.restore.transferYen)}</Line>
-                    <Line label="request" part>{yen(cost.restore.requestYen)}</Line>
-                  </>
-                )}
-              </dl>
-            )
+        <>
+          {cost === null
+            ? <p className="mt-2 text-fs-label text-ink-soft">単価が分からないため、費用は不明です。</p>
+            : (
+                <dl className="mt-2 border-t border-brand-soft pt-2">
+                  <Line label="月額">{yen(cost.monthlyYen)}</Line>
+                  {cost.firstRunYen !== null && <Line label="初回のみ">{yen(cost.firstRunYen)}</Line>}
+                  <Line label="全体の復元">{yen(cost.restoreYen)}</Line>
+                </dl>
+              )}
+          <details className="mt-1">
+            <summary className="w-fit cursor-pointer text-fs-label font-semibold text-brand hover:text-brand-deep">内訳</summary>
+            <dl className="mt-1">
+              {estimate.policies.map((one) => (
+                <div key={one.policy.id}>
+                  <Line label={`${one.policy.name} の最新のコピー`} part>{sizeText(one.usage.latestBytes)}</Line>
+                  <Line label={`${one.policy.name} の過去の世代`} part>{sizeText(one.usage.historyBytes)}</Line>
+                </div>
+              ))}
+              {cost?.monthly != null && (
+                <>
+                  <Line label="月額: 保存" part>{yen(cost.monthly.storageYen)}</Line>
+                  <Line label="月額: 最低保存期間の分" part>{yen(cost.monthly.minDurationYen)}</Line>
+                  <Line label="月額: 128 KiB 未満の object の分" part>{`${yen(cost.monthly.smallObjectYen)}${cost.monthly.smallIsUpperBound ? " まで" : ""}`}</Line>
+                  <Line label="月額: request" part>{yen(cost.monthly.requestYen)}</Line>
+                </>
+              )}
+              {cost?.restore != null && (
+                <>
+                  <Line label="復元: 取り出し" part>{yen(cost.restore.retrievalYen)}</Line>
+                  <Line label="復元: AWS の外への転送" part>{yen(cost.restore.transferYen)}</Line>
+                  <Line label="復元: request" part>{yen(cost.restore.requestYen)}</Line>
+                </>
+              )}
+            </dl>
+          </details>
+        </>
       )}
       {cost?.monthly?.smallIsUpperBound === true && (
         <p className="mt-1 text-fs-label leading-relaxed text-ink-soft">
-          128 KiB より小さいファイルを数えていない scan の結果があります。zuke scan を実行し直すと、この分を正確に出せます。
+          小さいファイルの数が分からない scan 結果があります。scan し直すと正確になります。
         </p>
       )}
     </section>
@@ -138,7 +145,7 @@ export function Estimates({ destinations, estimate, rate, priceLists }: Estimate
     <>
       {estimate.unplaced.length > 0 && (
         <p className="mb-3 flex flex-wrap items-center gap-1.5 text-fs-label text-warn-fg">
-          <StatusTag tone="warning" mark="alert">保存先を選んでいないポリシー</StatusTag>
+          <StatusTag tone="warning" mark="alert">保存先が未選択</StatusTag>
           {estimate.unplaced.map((one) => one.policy.name).join("、")}
         </p>
       )}
@@ -148,10 +155,10 @@ export function Estimates({ destinations, estimate, rate, priceLists }: Estimate
       })}
       <dl className="border-t border-border-soft pt-3">
         <div className="flex items-baseline justify-between gap-3 text-fs-body-sm font-bold text-ink">
-          <dt>月の費用の合計</dt>
-          <dd className="tabular-nums">{`${yen(monthly)}${unknown ? " + 分からない分" : ""}`}</dd>
+          <dt>月額の合計</dt>
+          <dd className="tabular-nums">{`${yen(monthly)}${unknown ? " + 不明分" : ""}`}</dd>
         </div>
-        <Line label="写さない directory">{sizeText(estimate.notCopiedBytes)}</Line>
+        <Line label="コピーしない directory">{sizeText(estimate.notCopiedBytes)}</Line>
       </dl>
       {usesAws && <div className="mt-2"><PriceNote rate={rate} lists={priceLists} /></div>}
     </>

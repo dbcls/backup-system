@@ -128,7 +128,7 @@ export function readEnv(text: string): { variables: [name: string, value: string
     const cut = line.indexOf("=")
     const name = cut === -1 ? line : line.slice(0, cut)
     if (cut === -1 || !ENV_NAME.test(name)) return { error: "環境変数は、1 行に 1 つ、名前=値 の形で入力してください。名前に使えるのは、英数字と _ です。" }
-    if (names.has(name)) return { error: `環境変数 ${name} が重なっています。` }
+    if (names.has(name)) return { error: `環境変数 ${name} が重複しています。` }
     names.add(name)
     variables.push([name, line.slice(cut + 1)])
   }
@@ -259,27 +259,27 @@ function isCount(value: number, least: number, most: number): boolean {
 /** What is wrong with the commands of a plan. `policies` are the ids of its policies. */
 function commandProblems(commands: Command[], policies: ReadonlySet<string>): PlanProblem[] {
   const problems: PlanProblem[] = []
-  if (commands.length > MAX_COMMANDS) problems.push({ message: `コピーの前のコマンドは ${MAX_COMMANDS} 個までです。` })
+  if (commands.length > MAX_COMMANDS) problems.push({ message: `事前コマンドは ${MAX_COMMANDS} 個までです。` })
   const seen = new Set<string>()
   commands.forEach((one, index) => {
     const about = { command: one.id }
-    const row = `コピーの前のコマンド (${index + 1} 行目)`
+    const row = `事前コマンド (${index + 1} 行目)`
     if (one.id === "" || seen.has(one.id) || (one.policy !== null && !policies.has(one.policy))) {
-      problems.push({ ...about, message: "コピーの前のコマンドを読めませんでした。画面を読み込み直してください。" })
+      problems.push({ ...about, message: "事前コマンドを読めませんでした。画面を再読み込みしてください。" })
     }
     seen.add(one.id)
     if (one.line.trim() === "") {
-      problems.push({ ...about, field: "line", message: `${row}: コマンドを入力してください。要らない行は、消してください。` })
+      problems.push({ ...about, field: "line", message: `${row}: コマンドを入力してください。不要な行は、削除してください。` })
     } else if (/[\r\n]/.test(one.line) || one.line.length > MAX_COMMAND_LINE) {
       problems.push({ ...about, field: "line", message: `${row}: コマンドは、1 行で、${MAX_COMMAND_LINE} 文字までで入力してください。` })
     }
     if (one.cwd !== "" && !isHostPath(one.cwd)) {
-      problems.push({ ...about, field: "cwd", message: `${row}: 実行する directory は、/ で始まる path で入力してください。` })
+      problems.push({ ...about, field: "cwd", message: `${row}: 作業 directory は、/ で始まる path で入力してください。` })
     }
     const env = one.env.length > MAX_COMMAND_LINE ? { error: `環境変数は、${MAX_COMMAND_LINE} 文字までで入力してください。` } : readEnv(one.env)
     if ("error" in env) problems.push({ ...about, field: "env", message: `${row}: ${env.error}` })
     if (one.timeout !== "" && !isTimeout(one.timeout)) {
-      problems.push({ ...about, field: "timeout", message: `${row}: 待つ時間の上限は、30m や 1h のように、数と単位 (s、m、h、d) を並べて入力してください。` })
+      problems.push({ ...about, field: "timeout", message: `${row}: timeout は、30m や 1h のように、数と単位 (s、m、h、d) で入力してください。` })
     }
   })
   return problems
@@ -302,7 +302,7 @@ export function problemsOf(plan: Plan): PlanProblem[] {
   for (const one of policies) {
     names.set(one.name, (names.get(one.name) ?? 0) + 1)
     if (ids.has(one.id) || !isCount(one.slot, 1, MAX_POLICIES) || slots.has(one.slot)) {
-      problems.push({ policy: one.id, message: "ポリシーを読めませんでした。画面を読み込み直してください。" })
+      problems.push({ policy: one.id, message: "ポリシーを読めませんでした。画面を再読み込みしてください。" })
     }
     ids.add(one.id)
     slots.add(one.slot)
@@ -312,37 +312,37 @@ export function problemsOf(plan: Plan): PlanProblem[] {
   for (const one of policies) {
     const about = { policy: one.id }
     if (!isPolicyName(one.name)) {
-      problems.push({ ...about, message: `ポリシーの名前は、英数字と . _ - だけで、${MAX_POLICY_NAME} 文字までで入力してください。` })
+      problems.push({ ...about, message: `ポリシー名は、英数字と . _ - だけで、${MAX_POLICY_NAME} 文字までで入力してください。` })
     } else if ((names.get(one.name) ?? 0) > 1) {
-      problems.push({ ...about, message: `ポリシーの名前 ${one.name} が重なっています。保存先での場所の名前になるので、別の名前にしてください。` })
+      problems.push({ ...about, message: `ポリシー名 ${one.name} が重複しています。` })
     }
     if (!isCount(one.everyDays, 1, MAX_EVERY_DAYS)) {
-      problems.push({ ...about, message: `${one.name}: 写す間隔は、1 日から ${MAX_EVERY_DAYS} 日までの日数で入力してください。` })
+      problems.push({ ...about, message: `${one.name}: 頻度は、1 日から ${MAX_EVERY_DAYS} 日までの日数で入力してください。` })
     }
     if (!isCount(one.keepSnapshots, 1, MAX_KEEP_SNAPSHOTS)) {
-      problems.push({ ...about, message: `${one.name}: 残す数は、1 個から ${MAX_KEEP_SNAPSHOTS} 個までで入力してください。` })
+      problems.push({ ...about, message: `${one.name}: 保持数は、1 から ${MAX_KEEP_SNAPSHOTS} までで入力してください。` })
     }
     if (!isCount(one.startMinute, 0, MINUTES_PER_DAY - 1)) {
-      problems.push({ ...about, message: `${one.name}: 起動する時刻を、00:00 から 23:59 までで入力してください。` })
+      problems.push({ ...about, message: `${one.name}: 開始時刻を、00:00 から 23:59 までで入力してください。` })
     }
     if (one.everyDays === WEEKLY ? one.weekday === null || !isCount(one.weekday, 0, 6) : one.weekday !== null) {
-      problems.push({ ...about, message: `${one.name}: 写す間隔が 7 日のポリシーは、曜日を選んでください。` })
+      problems.push({ ...about, message: `${one.name}: 曜日を選んでください。` })
     }
     const copies = hosts.get(one.id) ?? []
     if (copies.length > 0 && one.destination === null) {
-      problems.push({ ...about, message: `${one.name}: directory を写すポリシーは、保存先を選んでください。` })
+      problems.push({ ...about, message: `${one.name}: 保存先を選んでください。` })
     }
     if (copies.length > 1) {
-      problems.push({ ...about, message: `${one.name}: 1 つのポリシーが写せるのは、1 つのホストの directory だけです (${copies.join("、")})。ホストごとに、別のポリシーを選んでください。` })
+      problems.push({ ...about, message: `${one.name}: 複数のホスト (${copies.join("、")}) には使えません。ホストごとに、別のポリシーを選んでください。` })
     }
     if (one.maxRemoved !== null && !isCount(one.maxRemoved, 0, 100)) {
-      problems.push({ ...about, field: "maxRemoved", message: `${one.name}: 消えるファイルの上限は、0 から 100 までの整数で入力してください。` })
+      problems.push({ ...about, field: "maxRemoved", message: `${one.name}: 削除の上限は、0 から 100 までの整数で入力してください。` })
     }
     if (one.lockFile !== "" && !isHostPath(one.lockFile)) {
-      problems.push({ ...about, field: "lockFile", message: `${one.name}: lock のファイルは、/ で始まる path で入力してください。` })
+      problems.push({ ...about, field: "lockFile", message: `${one.name}: lock ファイルは、/ で始まる path で入力してください。` })
     }
     if (one.credentialsFile !== "" && !isHostPath(one.credentialsFile)) {
-      problems.push({ ...about, field: "credentialsFile", message: `${one.name}: 鍵のファイルは、/ で始まる path で入力してください。` })
+      problems.push({ ...about, field: "credentialsFile", message: `${one.name}: 鍵ファイルは、/ で始まる path で入力してください。` })
     }
   }
 
@@ -357,7 +357,7 @@ export function problemsOf(plan: Plan): PlanProblem[] {
   }
   const sharing = new Set([...locks.values()].filter((same) => same.length > 1).flat())
   for (const one of sharing) {
-    problems.push({ policy: one.id, field: "lockFile", message: `${one.name}: lock のファイルが、同じホストの別のポリシーと同じです。ポリシーごとに、別のファイルにしてください。` })
+    problems.push({ policy: one.id, field: "lockFile", message: `${one.name}: lock ファイルが、同じホストの別のポリシーと重複しています。` })
   }
 
   problems.push(...commandProblems(plan.commands, ids))
@@ -367,7 +367,7 @@ export function problemsOf(plan: Plan): PlanProblem[] {
     const directory = { host: one.host, path: one.path }
     const key = JSON.stringify([one.host, one.path])
     if (one.host === "" || one.path.length > MAX_PATH || !isPlanPath(one.path) || seen.has(key) || (one.policy !== null && !ids.has(one.policy))) {
-      problems.push({ directory, message: "directory の選択を読めませんでした。画面を読み込み直してください。" })
+      problems.push({ directory, message: "directory の選択を読めませんでした。画面を再読み込みしてください。" })
     }
     seen.add(key)
   }

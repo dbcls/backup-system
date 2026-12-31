@@ -30,19 +30,17 @@ export function ScanUpload({ serviceId }: { serviceId: string }) {
       // The table of the results on the screen is read again.
       if (answer.ok) await revalidator.revalidate()
     } catch {
-      setSent({ state: "answered", ok: false, message: "ファイルを送れませんでした。もう一度、送ってください。" })
+      setSent({ state: "answered", ok: false, message: "送信できませんでした。もう一度お試しください。" })
     }
   }
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-button border border-border-soft bg-surface-subtle p-4">
-      <p className="text-fs-body-sm font-bold text-ink">ホストが Zuke server に接続できないとき</p>
-      <p className="max-w-content-narrow text-fs-body-sm leading-relaxed text-ink-mid">結果をファイルに出力して、ここで送ります。</p>
+    <div className="flex flex-col gap-2.5">
       <CodeBlock label="ファイルに出力する scan のコマンド">{"zuke scan --output scan.jsonl.gz <directory>"}</CodeBlock>
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="file"
-          aria-label="scan の結果のファイル"
+          aria-label="scan 結果のファイル"
           accept=".gz,application/gzip"
           onChange={(event) => {
             setFile(event.target.files?.[0] ?? null)
@@ -60,8 +58,7 @@ export function ScanUpload({ serviceId }: { serviceId: string }) {
           {sent.ok && (
             <>
               {" "}
-              <TextLink to={`/services/${serviceId}/plan`}>ポリシーの調整</TextLink>
-              {" で、directory を選びます。"}
+              <TextLink to={`/services/${serviceId}/plan`}>ポリシーを決める</TextLink>
             </>
           )}
         </Callout>

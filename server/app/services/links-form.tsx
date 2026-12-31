@@ -70,7 +70,7 @@ export function LinksForm({ links, refused }: LinksFormProps) {
     <Form method="post" className="flex flex-col gap-3">
       <input type="hidden" name="intent" value="save-links" />
       {rows.length === 0
-        ? <EmptyNotice>関連リンクは、まだありません。</EmptyNotice>
+        ? <EmptyNotice>まだありません。</EmptyNotice>
         : (
             <Table caption="関連リンク">
               <thead>
@@ -87,9 +87,9 @@ export function LinksForm({ links, refused }: LinksFormProps) {
                       <CellInput
                         label={`名前 (${index + 1} 行目のリンク)`}
                         name="linkName"
-                        width="wide"
+                        width="full"
                         maxLength={MAX_LINK_NAME}
-                        placeholder="戻す手順"
+                        placeholder="復元の手順"
                         value={row.name}
                         invalid={wrong(index, "name")}
                         onChange={(event) => { edit(row.id, { name: event.target.value }) }}
@@ -115,7 +115,7 @@ export function LinksForm({ links, refused }: LinksFormProps) {
                       <span className="inline-flex items-center gap-1">
                         <IconButton type="button" icon="arrow-up" disabled={index === 0} label={`上へ (${index + 1} 行目のリンク)`} onClick={() => { move(index, -1) }} />
                         <IconButton type="button" icon="arrow-down" disabled={index === rows.length - 1} label={`下へ (${index + 1} 行目のリンク)`} onClick={() => { move(index, 1) }} />
-                        <Button type="button" size="xs" kind="quiet" icon="trash" aria-label={`削除 (${index + 1} 行目のリンク)`} onClick={() => { change(rows.filter((one) => one.id !== row.id)) }}>削除</Button>
+                        <IconButton type="button" icon="trash" label={`削除 (${index + 1} 行目のリンク)`} onClick={() => { change(rows.filter((one) => one.id !== row.id)) }} />
                       </span>
                     </Td>
                   </Tr>
@@ -143,8 +143,8 @@ export function LinksForm({ links, refused }: LinksFormProps) {
 
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" icon="plus" disabled={rows.length >= MAX_LINKS} onClick={add}>リンクを追加</Button>
-        <Button type="submit" kind="primary" icon="save">保存</Button>
-        <span className="text-fs-label text-ink-soft">{`リンクは ${MAX_LINKS} 個までです。保存するまで、概要には表示されません。`}</span>
+        <Button type="submit" kind="primary" icon="save" disabled={!changed}>保存</Button>
+        {rows.length >= MAX_LINKS && <span className="text-fs-label text-ink-soft">{`リンクは ${MAX_LINKS} 個までです。`}</span>}
       </div>
     </Form>
   )

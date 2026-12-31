@@ -203,7 +203,7 @@ export function parseDestinationForm(
   }
 
   const label = cleanLabel(typed("label"))
-  if (label === null) errors.label = `表示の名前は、1 文字から ${MAX_LABEL} 文字までで、改行を含めずに入力してください。`
+  if (label === null) errors.label = `表示名は、1 文字から ${MAX_LABEL} 文字までで、改行を含めずに入力してください。`
 
   const type = fixed?.type ?? typed("type")
   let place: DestinationPlace | null = null
@@ -242,7 +242,7 @@ export function parseDestinationForm(
     const tib = cleanNumber(typed("capacity"), MAX_CAPACITY_TIB)
     // A capacity that is less than a byte would be stored as 0, which is no capacity.
     const bytes = tib === null ? 0 : Math.round(tib * TIB)
-    if (bytes <= 0) errors.capacity = `容量は、0 より大きく、${MAX_CAPACITY_TIB.toLocaleString("ja-JP")} までの数を、小数は 4 桁までで入力してください。上限が無い保存先では、空にします。`
+    if (bytes <= 0) errors.capacity = `容量は、0 より大きく、${MAX_CAPACITY_TIB.toLocaleString("ja-JP")} までの数を、小数は 4 桁までで入力してください。上限が無いときは、空にします。`
     else capacityBytes = bytes
   }
 
@@ -262,16 +262,16 @@ export function parseDestinationForm(
     }
   } else if (source === "manual") {
     const storage = cleanNumber(typed("storagePrice"), MAX_PRICE)
-    if (storage === null) errors.storagePrice = "保存の単価は、0 以上の数を、小数は 4 桁までで入力してください。費用がかからない保存先では、0 を入力します。"
+    if (storage === null) errors.storagePrice = "保存単価は、0 以上の数を、小数は 4 桁までで入力してください。"
     const restore = cleanNumber(typed("restorePrice"), MAX_PRICE)
-    if (restore === null) errors.restorePrice = "戻すときの単価は、0 以上の数を、小数は 4 桁までで入力してください。費用がかからない保存先では、0 を入力します。"
+    if (restore === null) errors.restorePrice = "復元単価は、0 以上の数を、小数は 4 桁までで入力してください。"
     if (storage !== null && restore !== null) prices = { source, storageYenPerTibMonth: storage, restoreYenPerTib: restore }
   } else {
-    errors.priceSource = "単価の決め方を選んでください。"
+    errors.priceSource = "単価を手入力するか、price list から取得するかを選んでください。"
   }
 
   const description = cleanDescription(typed("description"))
-  if (description === null) errors.description = `使い方の説明は、${MAX_DESCRIPTION.toLocaleString("ja-JP")} 文字までで入力してください。`
+  if (description === null) errors.description = `説明は、${MAX_DESCRIPTION.toLocaleString("ja-JP")} 文字までで入力してください。`
 
   if (Object.keys(errors).length > 0 || label === null || place === null || prices === null || description === null) {
     return { ok: false, errors }
@@ -289,8 +289,8 @@ export function placeOfService(place: DestinationPlace, id: string): string {
 /** What each type is, in the words of `docs/`. */
 export const TYPE_LABEL: Record<DestinationType, string> = {
   s3: "S3 互換のオブジェクトストレージ",
-  remote: "ssh で届く別のホストのパス",
-  local: "ホストに mount されたパス",
+  remote: "ssh で接続する別のホスト",
+  local: "ホストに mount した directory",
 }
 
 /** The columns of a destination whose change a record of the operations spells out, with the value before and after. */
@@ -318,7 +318,7 @@ export interface DestinationChange {
 
 /** What the screens call each of the columns. */
 export const COLUMN_LABEL: Record<RecordedColumn, string> = {
-  label: "表示の名前",
+  label: "表示名",
   endpoint: "endpoint",
   bucket: "bucket",
   prefix: "prefix",
@@ -327,13 +327,13 @@ export const COLUMN_LABEL: Record<RecordedColumn, string> = {
   host: "host",
   path: "path",
   capacityBytes: "容量",
-  priceSource: "単価の決め方",
-  storageYenPerTibMonth: "保存の単価",
-  restoreYenPerTib: "戻すときの単価",
+  priceSource: "単価の取得元",
+  storageYenPerTibMonth: "保存単価",
+  restoreYenPerTib: "復元単価",
 }
 
 /** What the screens call each way that the prices of a destination are decided. */
 export const PRICE_SOURCE_LABEL: Record<PriceSource, string> = {
-  manual: "管理者が入力",
-  aws: "AWS の price list から取得",
+  manual: "手入力",
+  aws: "AWS の price list",
 }

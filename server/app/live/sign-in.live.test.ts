@@ -79,9 +79,9 @@ class Browser {
 
 describe("signing in with the Keycloak of the development environment", () => {
   it("sends somebody who is not signed in to Keycloak, with PKCE", async () => {
-    const response = await new Browser().send(`${APP}/services/new`)
+    const response = await new Browser().send(`${APP}/destinations`)
     expect(response.status).toBe(302)
-    expect(response.headers.get("location")).toBe("/auth/login?redirect=%2Fservices%2Fnew")
+    expect(response.headers.get("location")).toBe("/auth/login?redirect=%2Fdestinations")
 
     const start = await new Browser().send(`${APP}/auth/login`)
     const asked = new URL(start.headers.get("location") ?? "")
@@ -93,17 +93,17 @@ describe("signing in with the Keycloak of the development environment", () => {
   it("signs in, registers a service, reads its configuration file, and signs out", async () => {
     const browser = new Browser()
 
-    const back = await browser.signIn("zuke-owner-a", "/services/new")
+    const back = await browser.signIn("zuke-owner-a", "/destinations")
     expect(back.status).toBe(302)
-    expect(back.headers.get("location")).toBe("/services/new")
+    expect(back.headers.get("location")).toBe("/destinations")
     expect(browser.has(APP, "zuke_session")).toBe(true)
     expect(browser.has(APP, "zuke_login")).toBe(false)
 
     const front = await (await browser.send(`${APP}/`)).text()
-    expect(front).toContain("Owner A Zuke (zuke-owner-a)")
+    expect(front).toContain("アカウント: zuke-owner-a")
 
     const label = `live test ${new Date().toISOString()}`
-    const made = await browser.send(`${APP}/services/new`, { form: { label, backup: "yes" }, origin: APP })
+    const made = await browser.send(`${APP}/?index`, { form: { label }, origin: APP })
     expect(made.status).toBe(302)
     // Registering goes on to the steps that put zuke on a host.
     const steps = made.headers.get("location") ?? ""
@@ -134,7 +134,7 @@ describe("signing in with the Keycloak of the development environment", () => {
     const browser = new Browser()
     await browser.signIn("zuke-owner-a", "/")
 
-    const refused = await browser.send(`${APP}/services/new`, { form: { label: "from another site" }, origin: "http://other.example" })
+    const refused = await browser.send(`${APP}/?index`, { form: { label: "from another site" }, origin: "http://other.example" })
     expect(refused.status).toBe(403)
 
     const front = await (await browser.send(`${APP}/`)).text()

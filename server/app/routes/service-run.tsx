@@ -6,7 +6,7 @@ import { seenService } from "~/services/access.server"
 import { elapsedSeconds } from "~/services/run-views"
 import { findRun } from "~/services/state.server"
 import { RunStatusTag } from "~/services/status-view"
-import { Breadcrumb, Card, Dash, Fact, Facts, Instant, Mono, SectionHeading, Soft } from "~/ui"
+import { ArrowLink, Callout, Card, Dash, Fact, Facts, Instant, Mono, SectionHeading, Soft } from "~/ui"
 
 import type { Route } from "./+types/service-run"
 
@@ -49,93 +49,109 @@ function FilesAndSize({ files, bytes }: { files: number | null, bytes: number | 
   )
 }
 
-function SnapshotTime({ name }: { name: string | null }) {
-  if (name === null) return <Dash />
-  const iso = snapshotInstant(name)
-  return iso === null ? <Mono>{name}</Mono> : <Instant iso={iso} />
+/** The times that can be restored, from the oldest snapshot to the newest. */
+function Restorable({ oldest, newest }: { oldest: string | null, newest: string | null }) {
+  if (oldest === null || newest === null) return <Dash />
+  const time = (name: string) => {
+    const iso = snapshotInstant(name)
+    return iso === null ? <Mono>{name}</Mono> : <Instant iso={iso} />
+  }
+  return (
+    <>
+      <span className="block">
+        {time(oldest)}
+        {" 〜"}
+      </span>
+      <span className="block">{time(newest)}</span>
+    </>
+  )
 }
 
 export default function ServiceRun({ loaderData }: Route.ComponentProps) {
   const { serviceId, run, destinationLabel } = loaderData
   const elapsed = elapsedSeconds(run.startedAt, run.finishedAt)
+  const failed = (run.problemsUnreadable ?? 0) + (run.problemsNameTooLong ?? 0) + (run.problemsMissingAtDestination ?? 0)
   const counted = run.status === "success" || run.status === "partial"
 
   return (
     <>
       <Card>
-        <div className="flex flex-col gap-3">
-          <Breadcrumb items={[{ label: "実行の履歴", to: `/services/${serviceId}/runs` }, { label: "実行の詳細" }]} />
-          <div className="flex flex-wrap items-center gap-3">
-            <SectionHeading>
-              <Instant iso={run.startedAt} />
-              {" の実行"}
-            </SectionHeading>
-            <RunStatusTag status={run.status} stopped={run.stopped} />
-          </div>
+        <ArrowLink back to={`/services/${serviceId}/runs`}>実行履歴</ArrowLink>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <SectionHeading>
+            <Instant iso={run.startedAt} />
+            {" の実行"}
+          </SectionHeading>
+          <RunStatusTag status={run.status} stopped={run.stopped} />
         </div>
         {run.reason !== null && (
-          <pre className="mt-4 overflow-x-auto rounded-button border border-critical-border bg-critical-bg px-3.5 py-2.5 font-mono text-fs-label leading-relaxed whitespace-pre-wrap text-critical-fg">{run.reason}</pre>
+          <pre className="mt-4 overflow-x-auto rounded-button bg-critical-bg px-3.5 py-2.5 font-mono text-fs-label leading-relaxed whitespace-pre-wrap text-critical-fg">{run.reason}</pre>
         )}
-        {run.stopped && <p className="mt-4 text-fs-body-sm text-ink-mid">結果が届く前に、同じホストの同じポリシーの、後の実行が届きました。</p>}
-        {run.status === "skipped" && <p className="mt-4 text-fs-body-sm text-ink-mid">同じポリシーの前の実行が終わっていなかったので、何も写しませんでした。</p>}
-        <div className="mt-4">
+        {failed > 0 && run.reason === null && (
+          <div className="mt-4"><Callout tone="warn">{`コピーできなかったファイルが ${formatNumber(failed)} 個あります。`}</Callout></div>
+        )}
+        {run.stopped && <p className="mt-4 text-fs-body-sm text-ink-mid">結果が届かないまま、次の実行が始まりました。</p>}
+        {run.status === "skipped" && <p className="mt-4 text-fs-body-sm text-ink-mid">前の実行が終わっていなかったため、コピーしませんでした。</p>}
+        <div className="mt-4 grid grid-cols-2 gap-x-10">
           <Facts>
-            <Fact name="ホスト"><Mono>{run.host}</Mono></Fact>
-            <Fact name="ポリシー"><Mono>{run.policy}</Mono></Fact>
+            <Fact name="ポリシー">{run.policy}</Fact>
+            <Fact name="ホスト">{run.host}</Fact>
             <Fact name="保存先">{run.destination === null ? <Dash /> : <DestinationName name={run.destination} label={destinationLabel} />}</Fact>
-            <Fact name="始めた時刻"><Instant iso={run.startedAt} /></Fact>
-            <Fact name="終わった時刻"><Instant iso={run.finishedAt} /></Fact>
-            <Fact name="かかった時間">{elapsed === null ? <Dash /> : formatDuration(elapsed)}</Fact>
             <Fact name="snapshot">{run.snapshot === null ? <Dash /> : <Mono>{run.snapshot}</Mono>}</Fact>
-            <Fact name="zuke の version"><Mono>{run.zukeVersion}</Mono></Fact>
-            <Fact name="id"><Mono>{run.id}</Mono></Fact>
+          </Facts>
+          <Facts>
+            <Fact name="開始"><Instant iso={run.startedAt} /></Fact>
+            <Fact name="終了"><Instant iso={run.finishedAt} /></Fact>
+            <Fact name="所要時間">{elapsed === null ? <Dash /> : formatDuration(elapsed)}</Fact>
+            <Fact name="zuke version"><Mono>{run.zukeVersion}</Mono></Fact>
           </Facts>
         </div>
-        {run.afterStoppedRun === true && <p className="mt-3 text-fs-body-sm text-ink-mid">この実行は、途中で止まった実行の後に起動しました。</p>}
+        {run.afterStoppedRun === true && <p className="mt-3 text-fs-body-sm text-ink-mid">前の実行が途中で止まった後の、最初の実行です。</p>}
+        <p className="mt-3 text-fs-label text-ink-soft">
+          {"実行 ID: "}
+          <Mono>{run.id}</Mono>
+        </p>
       </Card>
 
       {counted && (
-        <>
-          <div className="grid grid-cols-2 items-start gap-4">
-            <Card>
-              <SectionHeading>ファイル</SectionHeading>
-              <div className="mt-3">
-                <Facts>
-                  <Fact name="増えた"><Count value={run.changesNew} /></Fact>
-                  <Fact name="変わった"><Count value={run.changesChanged} /></Fact>
-                  <Fact name="消えた"><Count value={run.changesRemoved} /></Fact>
-                  <Fact name="変わらなかった"><Count value={run.changesUnchanged} /></Fact>
-                  <Fact name="保存先に送った"><FilesAndSize files={run.sentFiles} bytes={run.sentBytes} /></Fact>
-                </Facts>
-              </div>
-            </Card>
-            <Card>
-              <SectionHeading>写せなかったファイル</SectionHeading>
-              <div className="mt-3">
-                <Facts>
-                  <Fact name="読めなかった"><Count value={run.problemsUnreadable} /></Fact>
-                  <Fact name="名前が長すぎた"><Count value={run.problemsNameTooLong} /></Fact>
-                  <Fact name="保存先に無かった"><Count value={run.problemsMissingAtDestination} /></Fact>
-                  <Fact name="読んでいる間に変わり続けた"><Count value={run.problemsChanging} /></Fact>
-                </Facts>
-              </div>
-              <p className="mt-3 text-fs-label leading-relaxed text-ink-soft">変わり続けたファイルは、最後に読めた中身を置いています。上の 3 つのどれかが 1 個以上あると、一部失敗になります。</p>
-            </Card>
-          </div>
+        <div className="grid grid-cols-3 items-stretch gap-4">
           <Card>
-            <SectionHeading>実行の後の保存先</SectionHeading>
+            <SectionHeading>ファイル</SectionHeading>
             <div className="mt-3">
               <Facts>
-                <Fact name="最新の写し"><FilesAndSize files={run.currentFiles} bytes={run.currentBytes} /></Fact>
-                <Fact name="過去の時点の内容"><FilesAndSize files={run.historyFiles} bytes={run.historyBytes} /></Fact>
-                <Fact name="この実行が足した過去の内容"><FilesAndSize files={run.historyAddedFiles} bytes={run.historyAddedBytes} /></Fact>
-                <Fact name="残している時点"><Count value={run.snapshotsCount} /></Fact>
-                <Fact name="一番古い時点"><SnapshotTime name={run.snapshotsOldest} /></Fact>
-                <Fact name="一番新しい時点"><SnapshotTime name={run.snapshotsNewest} /></Fact>
+                <Fact name="追加"><Count value={run.changesNew} /></Fact>
+                <Fact name="変更"><Count value={run.changesChanged} /></Fact>
+                <Fact name="削除"><Count value={run.changesRemoved} /></Fact>
+                <Fact name="変更なし"><Count value={run.changesUnchanged} /></Fact>
+                <Fact name="コピーした量"><FilesAndSize files={run.sentFiles} bytes={run.sentBytes} /></Fact>
               </Facts>
             </div>
           </Card>
-        </>
+          <Card>
+            <SectionHeading>問題のあったファイル</SectionHeading>
+            <div className="mt-3">
+              <Facts>
+                <Fact name="読み取り不可"><Count value={run.problemsUnreadable} /></Fact>
+                <Fact name="名前が長すぎる"><Count value={run.problemsNameTooLong} /></Fact>
+                <Fact name="保存先に無い"><Count value={run.problemsMissingAtDestination} /></Fact>
+                <Fact name="読み取り中に変化"><Count value={run.problemsChanging} /></Fact>
+              </Facts>
+            </div>
+            {(run.problemsChanging ?? 0) > 0 && <p className="mt-2 text-fs-label leading-relaxed text-ink-soft">読み取り中に変化したファイルは、最後に読めた内容をコピーしています。</p>}
+          </Card>
+          <Card>
+            <SectionHeading>実行後の保存先</SectionHeading>
+            <div className="mt-3">
+              <Facts>
+                <Fact name="最新のコピー"><FilesAndSize files={run.currentFiles} bytes={run.currentBytes} /></Fact>
+                <Fact name="過去の世代"><FilesAndSize files={run.historyFiles} bytes={run.historyBytes} /></Fact>
+                <Fact name="今回増えた分"><FilesAndSize files={run.historyAddedFiles} bytes={run.historyAddedBytes} /></Fact>
+                <Fact name="保持数">{run.snapshotsCount === null ? <Dash /> : `${formatNumber(run.snapshotsCount)} 世代`}</Fact>
+                <Fact name="復元できる期間"><Restorable oldest={run.snapshotsOldest} newest={run.snapshotsNewest} /></Fact>
+              </Facts>
+            </div>
+          </Card>
+        </div>
       )}
     </>
   )

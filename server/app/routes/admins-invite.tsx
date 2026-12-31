@@ -5,7 +5,7 @@ import { readActor, requireActor } from "~/auth/actor.server"
 import { invitationStep, type InvitationStep, KEPT_INVITATION } from "~/auth/invitation-link"
 import { acceptInvitation, type InvitationOutcome } from "~/auth/invitations.server"
 import { getDb } from "~/db/client.server"
-import { Callout, Card, Page, PageHeading, TextLink } from "~/ui"
+import { Callout, Card, Page, PageHeading, ButtonLink } from "~/ui"
 
 import type { Route } from "./+types/admins-invite"
 
@@ -41,14 +41,14 @@ export async function action({ request }: Route.ActionArgs): Promise<{ outcome: 
 }
 
 const SAID: Record<Shown, string> = {
-  already: "すでに管理者です。この招待リンクは使っていないので、招待する相手がそのまま使えます。",
-  expired: "この招待リンクは期限が切れています。管理者に、新しいリンクを頼んでください。",
-  used: "この招待リンクは使用済みです。管理者に、新しいリンクを頼んでください。",
-  unknown: "招待リンクが正しくありません。リンク全体を開いているかを確認してください。",
+  already: "すでに管理者です。この招待リンクは、まだ使えます。",
+  expired: "この招待リンクは期限切れです。新しいリンクを管理者に依頼してください。",
+  used: "この招待リンクは使用済みです。新しいリンクを管理者に依頼してください。",
+  unknown: "招待リンクが正しくありません。リンクの全体をコピーできているか確認してください。",
 }
 
 export function meta() {
-  return [{ title: "管理者の招待 - Zuke" }, { name: "robots", content: "noindex" }]
+  return [{ title: "管理者への招待 - Zuke" }, { name: "robots", content: "noindex" }]
 }
 
 export default function AdminsInvite({ loaderData, actionData }: Route.ComponentProps) {
@@ -57,12 +57,12 @@ export default function AdminsInvite({ loaderData, actionData }: Route.Component
   return (
     <Page width="narrow">
       <Card>
-        <PageHeading>管理者の招待</PageHeading>
+        <PageHeading>管理者への招待</PageHeading>
         <div className="mt-4 flex flex-col gap-4">
           <Callout tone={outcome === null ? "info" : outcome === "already" ? "ok" : "critical"} role="status">
-            {outcome === null ? "招待リンクを確認しています。" : SAID[outcome]}
+            {outcome === null ? "確認中…" : SAID[outcome]}
           </Callout>
-          {outcome !== null && <p className="text-fs-body-sm"><TextLink to="/">サービスの一覧へ</TextLink></p>}
+          {outcome !== null && <div><ButtonLink to="/" size="md" icon="home">Home</ButtonLink></div>}
         </div>
       </Card>
     </Page>

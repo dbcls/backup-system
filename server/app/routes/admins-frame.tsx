@@ -18,7 +18,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 const TABS = [
   { label: "管理者", to: "/admins", end: true },
   { label: "通知先", to: "/admins/notifications" },
-  { label: "操作の記録", to: "/admins/events" },
+  { label: "操作履歴", to: "/admins/events" },
 ]
 
 export default function AdminsFrame() {
@@ -26,10 +26,10 @@ export default function AdminsFrame() {
     <Page>
       <Card padding="none">
         <div className="px-6 pt-6">
-          <PageHeading>管理者</PageHeading>
+          <PageHeading>Admin</PageHeading>
         </div>
         <div className="mt-4 border-t border-border-soft px-3">
-          <Tabs label="管理者の画面" items={TABS} />
+          <Tabs label="Admin の画面" items={TABS} />
         </div>
       </Card>
       <Outlet />

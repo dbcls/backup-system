@@ -46,7 +46,7 @@ export function CopyButton({ text }: { text: string }) {
           </span>
           <span aria-hidden={copied ? undefined : true} className={cn(LAYER, copied ? "opacity-100" : "translate-y-1 opacity-0")}>
             <Icon name="check" />
-            コピーしました
+            コピー済み
           </span>
         </span>
       </button>
@@ -62,7 +62,7 @@ interface CodeBlockProps {
   testId?: string
 }
 
-/** A text that is copied to a host as it is: a configuration file, a command, a link. */
+/** A text that is copied to a host as it is: a configuration file, a command, a link. A long one scrolls in its own box. */
 export function CodeBlock({ label, children, testId }: CodeBlockProps) {
   return (
     <div className="relative">
@@ -71,7 +71,7 @@ export function CodeBlock({ label, children, testId }: CodeBlockProps) {
         role="region"
         aria-label={label}
         data-testid={testId}
-        className="overflow-x-auto rounded-button bg-ink py-3 pr-36 pl-3.5 font-mono text-fs-label leading-relaxed text-brand-soft"
+        className="max-h-80 overflow-auto rounded-button bg-ink py-3 pr-36 pl-3.5 font-mono text-fs-label leading-relaxed text-brand-soft"
       >
         {children}
       </pre>

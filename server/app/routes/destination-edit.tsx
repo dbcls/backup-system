@@ -7,7 +7,7 @@ import { findDestination, updateDestination } from "~/destinations/destinations.
 import { DestinationForm } from "~/destinations/form"
 import { checkDestinationForm, formValues, valuesOf } from "~/destinations/form.server"
 import { fetchJsonForForm } from "~/prices/store.server"
-import { Breadcrumb, Callout, Card, Lead, Page, PageHeading } from "~/ui"
+import { ArrowLink, Callout, Card, Lead, Page, PageHeading } from "~/ui"
 
 import type { Route } from "./+types/destination-edit"
 
@@ -36,7 +36,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {
-  return [{ title: `${loaderData.label} の編集 - Zuke` }]
+  return [{ title: `${loaderData.label} を編集 - Zuke` }]
 }
 
 export default function EditDestination({ loaderData, actionData }: Route.ComponentProps) {
@@ -44,15 +44,15 @@ export default function EditDestination({ loaderData, actionData }: Route.Compon
   const back = `/destinations/${name}`
 
   return (
-    <Page width="narrow">
-      <Breadcrumb items={[{ label: "保存先", to: "/destinations" }, { label, to: back }, { label: "保存先の編集" }]} />
+    <Page>
       <Card>
-        <PageHeading>保存先を編集</PageHeading>
+        <ArrowLink back to={back}>{label}</ArrowLink>
+        <div className="mt-3"><PageHeading>保存先を編集</PageHeading></div>
         <div className="mt-3">
-          <Lead>接続先を変えても、ホストの実行の設定は変わりません。担当者が、ホストへの導入の画面の実行の設定で、ホストのファイルを置き換えます。</Lead>
+          <Lead>接続先の変更は、担当者がホストの zuke.json を置き換えるまで反映されません。</Lead>
         </div>
       </Card>
-      {actionData !== undefined && <Callout tone="critical" role="alert">入力した内容を、確かめてください。</Callout>}
+      {actionData !== undefined && <Callout tone="critical" role="alert">入力内容を確認してください。</Callout>}
       <DestinationForm fixed={{ name, type }} values={actionData?.values ?? values} errors={actionData?.errors ?? {}} submit={{ text: "保存", icon: "save" }} cancelTo={back} />
     </Page>
   )

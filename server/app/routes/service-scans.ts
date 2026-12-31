@@ -20,10 +20,10 @@ import type { Route } from "./+types/service-scans"
  * the message, only the number of the line that is wrong is passed on.
  */
 function reasonOf(refused: Refused): string {
-  if (refused.status === 413) return "directory の数か、ファイルの大きさが、Zuke server が受け取る上限を超えています。zuke scan に --depth を付けて、実行し直してください。"
-  if (refused.status === 503) return "Zuke server が、他の scan の結果を保存しています。少し待ってから、送り直してください。"
+  if (refused.status === 413) return "データが大きすぎます。zuke scan に --depth を付けて、実行し直してください。"
+  if (refused.status === 503) return "混み合っています。少し待ってから、もう一度送信してください。"
   const line = /^line (\d+) /.exec(refused.message)?.[1]
-  return `scan の結果のファイルとして読めませんでした${line === undefined ? "" : ` (${line} 行目)`}。zuke scan --output が書いたファイルを、そのまま選んでください。`
+  return `scan 結果のファイルとして読み取れませんでした${line === undefined ? "" : ` (${line} 行目)`}。zuke scan --output で出力したファイルを、そのまま選んでください。`
 }
 
 function answer(status: number, message: string): Response {
@@ -46,10 +46,10 @@ export async function action({ request, params }: Route.ActionArgs): Promise<Res
 
   try {
     const stored = await storeScanBody(getDb(), service.id, request.body, limits)
-    return answer(200, stored === "stored" ? "scan の結果を保存しました。" : "同じか、より新しい scan の結果が、すでに保存されています。")
+    return answer(200, stored === "stored" ? "scan 結果を保存しました。" : "同じか、より新しい scan 結果が、すでに保存されています。")
   } catch (error) {
     if (error instanceof Refused) return answer(error.status, reasonOf(error))
     console.error("POST /services/:id/scans", failureOf(error))
-    return answer(500, "scan の結果を保存できませんでした。")
+    return answer(500, "scan 結果を保存できませんでした。")
   }
 }

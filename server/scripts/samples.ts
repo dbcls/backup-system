@@ -92,7 +92,7 @@ const DESTINATIONS: (DestinationInput & { closed?: boolean })[] = [
     place: { type: "s3", endpoint: "https://nii-object.example.jp", bucket: "zuke", prefix: null, region: null, storageClass: null },
     capacityBytes: 100 * ONE_TIB,
     prices: { source: "manual", storageYenPerTibMonth: 0, restoreYenPerTib: 0 },
-    description: "5 機関の割り当てを使います。\n鍵は、管理者に Slack の #zuke で依頼してください。サービスの置き場ごとに発行します。",
+    description: "5 機関の割り当てを使います。\n鍵は、管理者に Slack の #zuke で依頼してください。サービスごとに発行します。",
   },
   {
     name: "kashiwa-tape",
@@ -108,7 +108,7 @@ const DESTINATIONS: (DestinationInput & { closed?: boolean })[] = [
     place: { type: "s3", endpoint: AWS.endpoint, bucket: AWS.bucket, prefix: null, region: AWS.region, storageClass: AWS.storage_class },
     capacityBytes: null,
     prices: { source: "aws" },
-    description: "90 日より早く消すか上書きした object には、残りの期間の料金がかかります。残す期間が 90 日より短いポリシーには向きません。\n鍵は、管理者に依頼してください。",
+    description: "90 日より早く削除しても、90 日分の料金がかかります。保持期間が 90 日より短いポリシーには向きません。\n鍵は、管理者に依頼してください。",
   },
   {
     name: "nig-ssh",
@@ -116,7 +116,7 @@ const DESTINATIONS: (DestinationInput & { closed?: boolean })[] = [
     place: { type: "remote", host: "zuke-nig", path: "/home/zuke/backup" },
     capacityBytes: 50 * ONE_TIB,
     prices: { source: "manual", storageYenPerTibMonth: 0, restoreYenPerTib: 0 },
-    description: "DBCLS のホストから写すときに使います。ssh の設定のファイルに、Host zuke-nig を書いてください。",
+    description: "DBCLS のホストから使えます。~/.ssh/config に、Host zuke-nig を書いてください。",
   },
   {
     name: "old-nas",
@@ -329,7 +329,7 @@ async function add(accountName: string): Promise<void> {
   // The host runs the file that the plan makes, and the service has links.
   const humandbs = await make("humandbs-production")
   await saveLinks(db, humandbs, [
-    { name: "戻す手順", url: "https://github.com/example/humandbs/blob/main/docs/restore.md" },
+    { name: "復元の手順", url: "https://github.com/example/humandbs/blob/main/docs/restore.md" },
     { name: "repository", url: "https://github.com/example/humandbs" },
     { name: "監視の dashboard", url: "https://grafana.example.jp/d/humandbs/overview?orgId=1&from=now-7d" },
   ])

@@ -63,8 +63,6 @@ export async function action({ request }: Route.ActionArgs) {
   }
 }
 
-const TYPE_LABEL = { slack: "Slack" } as const
-
 export function meta() {
   return [{ title: "通知先 - Zuke" }]
 }
@@ -82,27 +80,25 @@ export default function Notifications({ loaderData, actionData }: Route.Componen
       <Card>
         <SectionHeading>通知先</SectionHeading>
         <div className="mt-2">
-          <Lead>Zuke server が、失敗と、結果が届かないことを通知する先です。宛先を知っている人は、その channel に書き込めます。</Lead>
+          <Lead>backup の失敗を知らせる Slack の channel です。</Lead>
         </div>
         <div className="mt-3">
           {targets.length === 0
-            ? <EmptyNotice>通知先は、まだ登録されていません。</EmptyNotice>
+            ? <EmptyNotice>まだ登録されていません。</EmptyNotice>
             : (
                 <Table caption="通知先">
                   <thead>
                     <tr>
-                      <Th>表示の名前</Th>
-                      <Th>種類</Th>
-                      <Th>宛先</Th>
-                      <Th>登録した日時</Th>
+                      <Th>通知先</Th>
+                      <Th>Webhook URL</Th>
+                      <Th>登録日時</Th>
                       <Th />
                     </tr>
                   </thead>
                   <tbody>
                     {targets.map((one) => (
-                      <Tr key={one.id}>
+                      <Tr key={one.id} middle>
                         <Td>{one.label}</Td>
-                        <Td nowrap>{TYPE_LABEL[one.type]}</Td>
                         <Td><span className="break-all"><Mono>{one.url}</Mono></span></Td>
                         <Td nowrap><Instant iso={one.createdAt} /></Td>
                         <Td align="right">
@@ -115,7 +111,7 @@ export default function Notifications({ loaderData, actionData }: Route.Componen
                             confirm="削除"
                             fields={{ intent: "delete", id: one.id }}
                           >
-                            削除した通知先には、通知を送らなくなります。
+                            この通知先には、通知が届かなくなります。
                           </ConfirmButton>
                         </Td>
                       </Tr>
@@ -128,21 +124,18 @@ export default function Notifications({ loaderData, actionData }: Route.Componen
 
       <Card>
         <SectionHeading>通知先を登録</SectionHeading>
-        <div className="mt-2">
-          <Lead>宛先を変えるときは、通知先を削除して、登録し直します。</Lead>
-        </div>
         <Form method="post" className="mt-4 flex flex-col gap-5" key={targets.length}>
           <input type="hidden" name="intent" value="register" />
           <TextField
-            label="表示の名前"
+            label="表示名"
             name="label"
             maxLength={MAX_LABEL}
             required
             error={actionData?.reason === "label" ? actionData.message : null}
-            hint="どの channel に届くかが分かる名前にします。"
+            placeholder="例: Slack #backup-alerts"
           />
           <TextField
-            label="Slack の Webhook の URL"
+            label="Slack Webhook URL"
             name="url"
             maxLength={MAX_WEBHOOK_URL}
             required

@@ -6,7 +6,7 @@ import { cleanLinks, type LinkProblem, MAX_LINKS } from "~/services/links"
 import { LinksForm } from "~/services/links-form"
 import { cleanAccountName, cleanLabel, MAX_ACCOUNT_NAME, MAX_LABEL } from "~/services/names"
 import { addOwner, endService, findService, lateRunOf, linksOf, reissueToken, removeOwner, renameService, reopenService, saveLinks } from "~/services/services.server"
-import { Button, Callout, Card, ConfirmButton, Instant, Lead, Mono, SectionHeading, Table, Tag, Td, TextField, Tr } from "~/ui"
+import { Button, Callout, Card, ConfirmButton, Instant, Lead, Mono, SectionHeading, Table, Tag, Td, TextField, Th, Tr } from "~/ui"
 
 import type { Route } from "./+types/service-settings"
 
@@ -38,8 +38,8 @@ const REFUSALS = {
   "last": { status: 409, message: "ログインしたことのある担当者が他にいないので、外せません。" },
   "links": { status: 400, message: "関連リンクを保存できませんでした。入力を確かめてください。" },
   "too-many-links": { status: 400, message: `関連リンクは、${MAX_LINKS} 個までです。` },
-  "ended": { status: 409, message: "このサービスは、すでに終了にしています。" },
-  "not-ended": { status: 409, message: "このサービスは、終了にしていません。" },
+  "ended": { status: 409, message: "このサービスは、すでに終了しています。" },
+  "not-ended": { status: 409, message: "このサービスは、終了していません。" },
   "unknown": { status: 400, message: "操作を受け付けられませんでした。" },
 } as const
 
@@ -67,7 +67,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       const label = cleanLabel(typed("label"))
       if (label === null) return refused("label")
       await renameService(db, service.id, label)
-      return done("名前を変えました。")
+      return done("サービス名を変更しました。")
     }
     case "save-links": {
       const names = form.getAll("linkName")
@@ -89,7 +89,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       return done("サービスの終了を取り消しました。")
     case "reissue-token":
       await reissueToken(db, actor, service)
-      return done("token を再発行しました。ホストの実行の設定を置き換えてください。")
+      return done("token を再発行しました。全てのホストの zuke.json を置き換えてください。")
     case "add-owner": {
       const accountName = cleanAccountName(typed("accountName"))
       if (accountName === null) return refused("account-name")
@@ -122,29 +122,30 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
       )}
 
       <Card>
-        <SectionHeading>名前</SectionHeading>
-        <div className="mt-2">
-          <Lead>名前を変えても、ホストの実行の設定と、保存先の置き場は変わりません。</Lead>
-        </div>
+        <SectionHeading>基本情報</SectionHeading>
         <Form method="post" className="mt-4 flex items-start gap-2">
           <input type="hidden" name="intent" value="rename" />
           <TextField
             key={service.label}
-            label="サービスの名前"
+            label="サービス名"
             name="label"
             defaultValue={service.label}
             maxLength={MAX_LABEL}
             required
             error={actionData?.reason === "label" ? actionData.message : null}
           />
-          <div className="pt-[1.6rem]"><Button size="md" icon="pencil">名前を変更</Button></div>
+          <div className="pt-[1.6rem]"><Button size="md" icon="save">保存</Button></div>
         </Form>
+        <p className="mt-3 text-fs-label text-ink-soft">
+          {"サービス ID: "}
+          <Mono>{service.id}</Mono>
+        </p>
       </Card>
 
       <Card>
         <SectionHeading>関連リンク</SectionHeading>
         <div className="mt-2">
-          <Lead>サービスの docs や repository へのリンクです。概要に表示します。戻す手順がサービスの docs にあるときは、ここに書きます。</Lead>
+          <Lead>復元の手順や repository など、概要に表示するリンクです。</Lead>
         </div>
         <div className="mt-4">
           <LinksForm
@@ -158,19 +159,22 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
 
       <Card>
         <SectionHeading>担当者</SectionHeading>
-        <div className="mt-2">
-          <Lead>担当者は全員、このサービスを見ることも、変えることもできます。追加された人がログインすると、一覧にこのサービスが表示されます。</Lead>
-        </div>
         <div className="mt-3">
           <Table caption="担当者">
+            <thead>
+              <tr>
+                <Th>DDBJ account</Th>
+                <Th />
+              </tr>
+            </thead>
             <tbody>
               {owners.map((owner) => (
                 <Tr key={owner.id}>
                   <Td middle>
                     <span className="inline-flex flex-wrap items-center gap-2">
-                      <Mono>{owner.accountName}</Mono>
+                      {owner.accountName}
                       {owner.me && <Tag>自分</Tag>}
-                      {!owner.signedIn && <Tag>まだログインしていません</Tag>}
+                      {!owner.signedIn && <Tag>未ログイン</Tag>}
                     </span>
                   </Td>
                   <Td align="right" middle>
@@ -184,8 +188,8 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
                       fields={{ intent: "remove-owner", ownerId: owner.id }}
                     >
                       {owner.me
-                        ? "自分を外すと、このサービスを見られなくなります。"
-                        : "外された人は、このサービスを見られなくなります。"}
+                        ? "あなたは、このサービスを見られなくなります。"
+                        : "この人は、このサービスを見られなくなります。"}
                     </ConfirmButton>
                   </Td>
                 </Tr>
@@ -196,7 +200,7 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
         <Form method="post" className="mt-5 flex items-start gap-2" key={owners.length}>
           <input type="hidden" name="intent" value="add-owner" />
           <TextField
-            label="追加する人の DDBJ account"
+            label="追加する DDBJ account"
             name="accountName"
             maxLength={MAX_ACCOUNT_NAME}
             required
@@ -214,12 +218,12 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
           <div className="mt-2">
             <Lead>
               <Mono>zuke</Mono>
-              {" が、結果を送るときに使う値です。実行の設定に入っています。token が他の人に渡ったときに、再発行します。"}
+              {" が結果を送るときに使います。漏えいしたときは、再発行してください。"}
             </Lead>
           </div>
           <div className="mt-4">
             <ConfirmButton label="token を再発行" icon="rotate" title="token を再発行しますか" confirm="再発行" fields={{ intent: "reissue-token" }}>
-              今の token を書いた実行の設定からは、結果を送れなくなります。再発行した後に、全てのホストの実行の設定を置き換えてください。
+              今の token は使えなくなります。再発行した後に、全てのホストの zuke.json を置き換えてください。
             </ConfirmButton>
           </div>
         </Card>
@@ -231,11 +235,11 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
           ? (
               <>
                 <div className="mt-2">
-                  <Lead>サービスをやめたときに、終了にします。一覧の状態が「終了」になります。保存先のデータと、実行の履歴は消えません。保存先のデータをいつ消すかは、管理者が決めます。</Lead>
+                  <Lead>終了しても、保存先のデータと実行履歴は残ります。</Lead>
                 </div>
                 <div className="mt-4">
                   <ConfirmButton label="サービスを終了" icon="circle-stop" title="サービスを終了しますか" confirm="終了" fields={{ intent: "end" }}>
-                    先に、ホストの crontab から、zuke の行を消してください。行が残っていると、zuke は写し続けます。終了は、後から取り消せます。
+                    先に、ホストの crontab から zuke の行を削除してください。残っていると、コピーが続きます。終了は、後で取り消せます。
                   </ConfirmButton>
                 </div>
               </>
@@ -243,22 +247,19 @@ export default function ServiceSettings({ loaderData, actionData }: Route.Compon
           : (
               <div className="mt-3 flex flex-col items-start gap-3">
                 <p className="text-fs-body-sm leading-relaxed text-ink-mid">
-                  このサービスは、
                   <Instant iso={service.endedAt} />
-                  {" に終了にしました。保存先のデータと、実行の履歴は残っています。"}
+                  {" に終了しました。保存先のデータと実行履歴は残っています。"}
                 </p>
                 {late !== null && (
                   <Callout tone="warn">
-                    {"終了にした後に、実行が届いています (最後は、ホスト "}
-                    <Mono>{late.host}</Mono>
-                    {" が "}
+                    {`終了後も、ホスト ${late.host} で実行されています (最後は `}
                     <Instant iso={late.startedAt} />
-                    {" に始めた実行)。ホストの crontab に zuke の行が残っているときは、消してください。"}
+                    )。crontab に zuke の行が残っていないか、確認してください。
                   </Callout>
                 )}
                 <Form method="post">
                   <input type="hidden" name="intent" value="reopen" />
-                  <Button size="md" icon="undo">終了を取り消す</Button>
+                  <Button size="md" icon="undo">終了を取り消し</Button>
                 </Form>
               </div>
             )}

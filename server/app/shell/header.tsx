@@ -9,14 +9,11 @@ interface NavItem {
   to: string
   /** The screens under the item: an address that starts with one of these marks the item as the open one. */
   under: string[]
-  /** Only an administrator may open the screen. */
-  admin: boolean
 }
 
 const NAV: NavItem[] = [
-  { label: "サービス", to: "/", under: ["/services"], admin: false },
-  { label: "保存先", to: "/destinations", under: ["/destinations"], admin: false },
-  { label: "管理者", to: "/admins", under: ["/admins"], admin: true },
+  { label: "Services", to: "/", under: ["/services"] },
+  { label: "Destinations", to: "/destinations", under: ["/destinations"] },
 ]
 
 function isOpen(item: NavItem, pathname: string): boolean {
@@ -30,8 +27,8 @@ interface HeaderProps {
 }
 
 /**
- * The header of every screen: the name of the application, the screens that
- * the reader may open, and who is signed in.
+ * The header of every screen: the name of the application, the two lists that
+ * everybody who is signed in may open, and the account.
  */
 export function Header({ account }: HeaderProps) {
   const { pathname } = useLocation()
@@ -41,7 +38,7 @@ export function Header({ account }: HeaderProps) {
       <Link to="/" className="font-mono text-fs-brand font-medium tracking-brand text-ink hover:text-brand-deep">Zuke</Link>
       {account != null && (
         <nav aria-label="メイン" className="flex items-center gap-1">
-          {NAV.filter((item) => !item.admin || account.isAdmin).map((item) => {
+          {NAV.map((item) => {
             const open = isOpen(item, pathname)
             return (
               <Link

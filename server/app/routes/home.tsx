@@ -1,36 +1,41 @@
-import { readActor } from "~/auth/actor.server"
+import { data, redirect } from "react-router"
+
+import { readActor, requireActor } from "~/auth/actor.server"
 import { getDb } from "~/db/client.server"
 import { destinationLabels } from "~/destinations/destinations.server"
-import { DestinationNames } from "~/destinations/views"
-import { formatSignedSize, formatSize } from "~/format"
-import { listServices } from "~/services/services.server"
+import { FirstSteps } from "~/services/first-steps"
+import { type ListedService, listingOf, listingQueryOf } from "~/services/listing"
+import { ServiceListing } from "~/services/listing-view"
+import { cleanLabel, MAX_LABEL } from "~/services/names"
+import { RegisterService } from "~/services/register-service"
+import { createService, listServices } from "~/services/services.server"
 import { dailyGrowth } from "~/services/sizes"
 import { pairGrowths } from "~/services/sizes.server"
 import { summariesOf } from "~/services/state.server"
-import { statusRank } from "~/services/status"
-import { ServiceStatusTag } from "~/services/status-view"
-import { buttonClass, ButtonLink, Card, cn, Dash, EmptyNotice, ExternalLink, Icon, Instant, Lead, Page, PageHeading, Table, Td, TextLink, Th, Tr } from "~/ui"
+import { buttonClass, Card, cn, ExternalLink, Icon, Page, PageHeading } from "~/ui"
 
 import type { Route } from "./+types/home"
 
 /**
  * The front page: the way to sign in for somebody who is not signed in, and
- * the services that the person may see for somebody who is. The services
- * with a problem come first, and services of one state are in the order of
- * their names.
+ * the services that the person may see for somebody who is.
+ *
+ * The state, the sizes and the destinations of a service are worked out from
+ * its runs, so every service is read, and the address is applied to them here.
  */
 export async function loader({ request }: Route.LoaderArgs) {
   const actor = await readActor(request)
-  if (actor === null) return { services: null }
+  if (actor === null) return { view: "sign-in" as const }
   const db = getDb()
   const now = new Date()
   const services = await listServices(db, actor)
+  if (services.length === 0) return { view: "first" as const }
   const [summaries, labels, growths] = await Promise.all([
     summariesOf(db, services),
     destinationLabels(db),
     pairGrowths(db, services.map((one) => one.id), now),
   ])
-  const listed = services.map((one) => {
+  const all = services.map((one): ListedService => {
     const summary = summaries.get(one.id)
     return {
       id: one.id,
@@ -40,62 +45,45 @@ export async function loader({ request }: Route.LoaderArgs) {
       destinations: (summary?.destinations ?? []).map((name) => ({ name, label: labels.get(name) ?? null })),
       totalBytes: summary?.totalBytes ?? null,
       growthBytes: dailyGrowth(growths.get(one.id) ?? [], now),
-      owners: one.owners.map((owner) => owner.accountName),
+      mine: one.mine,
     }
   })
-  listed.sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.label.localeCompare(b.label, "ja") || (a.id < b.id ? -1 : 1))
-  return { services: listed }
+  const query = listingQueryOf(new URL(request.url).searchParams)
+  return { view: "list" as const, query, listing: listingOf(all, query), isAdmin: actor.isAdmin }
 }
 
-export default function Home({ loaderData }: Route.ComponentProps) {
-  const { services } = loaderData
+/**
+ * Registers a service. Anybody who is signed in may, and becomes its first
+ * owner. A service that is backed up goes on to the steps that put `zuke` on a
+ * host. A service that is not has nothing to put on a host.
+ */
+export async function action({ request }: Route.ActionArgs) {
+  const actor = await requireActor(request)
+  const form = await request.formData()
+  const typed = form.get("label")
+  const label = typeof typed === "string" ? cleanLabel(typed) : null
+  if (label === null) {
+    return data({ message: `サービス名は、1 文字から ${MAX_LABEL} 文字までで、改行を含めずに入力してください。` }, { status: 400 })
+  }
+  const backup = form.get("backup") !== "no"
+  const id = await createService(getDb(), actor, { label, backup })
+  return redirect(backup ? `/services/${id}/setup` : `/services/${id}`)
+}
 
-  if (services === null) return <SignIn />
+export default function Home({ loaderData, actionData }: Route.ComponentProps) {
+  if (loaderData.view === "sign-in") return <SignIn />
+
+  const register = <RegisterService refused={actionData ?? null} />
+  if (loaderData.view === "first") return <Page><FirstSteps>{register}</FirstSteps></Page>
 
   return (
-    <Page>
+    <Page width="full">
       <Card>
-        <div className="flex items-start justify-between gap-6">
-          <PageHeading>サービス</PageHeading>
-          <ButtonLink to="/services/new" kind="primary" icon="plus">サービスを登録</ButtonLink>
+        <div className="mb-5 flex items-start justify-between gap-6">
+          <PageHeading>Services</PageHeading>
+          {register}
         </div>
-        {services.length === 0
-          ? (
-              <div className="mt-3 flex flex-col gap-1">
-                <EmptyNotice>表示できるサービスがありません。</EmptyNotice>
-                <Lead>サービスを登録すると、ホストに導入する手順を表示します。ホストで scan した directory ごとに、写す間隔と保存先を選びます。</Lead>
-              </div>
-            )
-          : (
-              <div className="mt-5">
-                <Table caption="サービスの一覧">
-                  <thead>
-                    <tr>
-                      <Th>名前</Th>
-                      <Th>状態</Th>
-                      <Th>最後に成功した時刻</Th>
-                      <Th>保存先</Th>
-                      <Th align="right">合計の大きさ</Th>
-                      <Th align="right">1 日に増える量</Th>
-                      <Th>担当者</Th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {services.map((one) => (
-                      <Tr key={one.id}>
-                        <Td><TextLink to={`/services/${one.id}`}>{one.label}</TextLink></Td>
-                        <Td nowrap><ServiceStatusTag status={one.status} /></Td>
-                        <Td nowrap><Instant iso={one.restorableAt} /></Td>
-                        <Td><DestinationNames items={one.destinations} /></Td>
-                        <Td align="right">{one.totalBytes === null ? <Dash /> : formatSize(one.totalBytes)}</Td>
-                        <Td align="right">{one.growthBytes === null ? <Dash /> : formatSignedSize(one.growthBytes)}</Td>
-                        <Td>{one.owners.join("、")}</Td>
-                      </Tr>
-                    ))}
-                  </tbody>
-                </Table>
-              </div>
-            )}
+        <ServiceListing query={loaderData.query} listing={loaderData.listing} isAdmin={loaderData.isAdmin} />
       </Card>
     </Page>
   )

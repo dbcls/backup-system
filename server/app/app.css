@@ -91,7 +91,9 @@
   --spacing-box:              36px;  /* a box that a value is typed into, and the button beside it */
 
   /* === Grid templates ===================================================== */
-  --grid-template-columns-fact-row: 160px 1fr;  /* a name and its value in a list of facts */
+  --grid-template-columns-fact-row: 128px 1fr;  /* a name and its value in a list of facts */
+  --grid-template-columns-refine:   232px minmax(0, 1fr);  /* the conditions of a list, and the list */
+  --grid-template-columns-aside:    minmax(0, 1fr) 300px;  /* a part of a screen, and short lists beside it */
 
   /* === Radius ============================================================= */
   --radius-card:   10px;
@@ -101,6 +103,7 @@
 
   /* === Shadow ============================================================= */
   --shadow-card:      0 1px 2px rgba(26, 23, 38, 0.04);
+  --shadow-th:        1px 0 0 var(--color-brand);  /* covers the hairline between two cells whose width is no whole number of pixels */
   --shadow-modal:     0 20px 50px -10px rgba(20, 15, 30, 0.35);
   --shadow-box-focus: 0 0 0 2px var(--color-brand-tint);
   --shadow-focus:     0 0 0 4px var(--color-focus);
@@ -164,6 +167,11 @@ input::placeholder,
 textarea::placeholder {
   color: var(--color-ink-soft);
   opacity: 1;
+}
+
+/* A field that the keyboard moves to is scrolled clear of the part that sticks to the foot of the window. */
+:root:has([data-sticky-foot]) {
+  scroll-padding-bottom: 12rem;
 }
 
 html,

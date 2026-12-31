@@ -27,14 +27,14 @@ export function Tabs({ label, items }: TabsProps) {
           to={item.to}
           end={item.end}
           className={({ isActive }) => cn(
-            "border-b-2 px-3 py-2 text-fs-body whitespace-nowrap",
+            "inline-flex items-center border-b-2 px-3 py-2 text-fs-body whitespace-nowrap",
             isActive ? "border-brand font-bold text-brand" : "border-transparent font-medium text-ink-mid hover:text-ink",
           )}
         >
           {item.label}
           {item.mark !== undefined && (
             <>
-              <span title={item.mark} className="ml-1.5 inline-flex size-4 items-center justify-center rounded-pill border border-warn-border bg-warn-bg align-[-0.15em] text-warn-fg">
+              <span title={item.mark} className="ml-1.5 inline-flex size-4 items-center justify-center rounded-pill border border-warn-border bg-warn-bg text-warn-fg">
                 <svg viewBox="0 0 12 12" aria-hidden="true" className="size-2.5">
                   <path d="M6 2v4.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
                   <circle cx="6" cy="9.5" r="1.1" fill="currentColor" />

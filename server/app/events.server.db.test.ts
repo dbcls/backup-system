@@ -9,7 +9,7 @@ import { emptyDatabase } from "~/db/_empty.server"
 import { event } from "~/db/schema"
 import { addOwner, createService, endService, findService, reissueToken, removeOwner, reopenService, tokenOf } from "~/services/services.server"
 
-import { COMMAND_LINE_ACTOR, listEvents, recordEvent } from "./events.server"
+import { COMMAND_LINE_ACTOR, countEvents, listEvents, recordEvent } from "./events.server"
 
 /** Which operations leave a record, what the record says, and that an operation which changed nothing leaves none. */
 const db = getDb()
@@ -227,11 +227,25 @@ describe("listEvents", () => {
       await recordEvent(db, { actor: COMMAND_LINE_ACTOR, action: "grant-admin", subjectType: "admin", subjectId, detail: {} })
     }
 
-    expect((await listEvents(db, 2)).map((one) => one.subjectId)).toStrictEqual(["third", "second"])
-    expect((await listEvents(db, 10)).map((one) => one.subjectId)).toStrictEqual(["third", "second", "first"])
+    expect((await listEvents(db, { offset: 0, limit: 2 })).map((one) => one.subjectId)).toStrictEqual(["third", "second"])
+    expect((await listEvents(db, { offset: 0, limit: 10 })).map((one) => one.subjectId)).toStrictEqual(["third", "second", "first"])
+  })
+
+  it("goes on from a position, and keeps to the kinds that are asked for", async () => {
+    for (const [action, subjectId] of [["grant-admin", "a"], ["revoke-admin", "b"], ["grant-admin", "c"], ["grant-admin", "d"]] as const) {
+      await recordEvent(db, { actor: COMMAND_LINE_ACTOR, action, subjectType: "admin", subjectId, detail: {} })
+    }
+    const subjects = async (...asked: Parameters<typeof listEvents> extends [unknown, ...infer Rest] ? Rest : never) => (await listEvents(db, ...asked)).map((one) => one.subjectId)
+
+    expect(await subjects({ offset: 1, limit: 2 })).toStrictEqual(["c", "b"])
+    expect(await subjects({ offset: 0, limit: 10 }, ["grant-admin"])).toStrictEqual(["d", "c", "a"])
+    expect(await subjects({ offset: 2, limit: 10 }, ["grant-admin"])).toStrictEqual(["a"])
+    expect(await subjects({ offset: 0, limit: 10 }, ["end-service"])).toStrictEqual([])
+    expect(await countEvents(db)).toStrictEqual(new Map([["grant-admin", 3], ["revoke-admin", 1]]))
   })
 
   it("returns nothing when nothing was recorded", async () => {
-    expect(await listEvents(db, 10)).toStrictEqual([])
+    expect(await listEvents(db, { offset: 0, limit: 10 })).toStrictEqual([])
+    expect(await countEvents(db)).toStrictEqual(new Map())
   })
 })

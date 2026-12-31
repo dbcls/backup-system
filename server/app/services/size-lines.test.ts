@@ -24,7 +24,7 @@ describe("sizeLines", () => {
   it("names the host with the policy when there are two hosts", () => {
     const lines = sizeLines(sizes([3], pair("a", [1]), pair("b", [2], "host-b")), [planned("a", 1), planned("b", 2, "host-b")])
 
-    expect(lines.map((line) => line.name)).toStrictEqual([TOTAL_LINE, "host-a a", "host-b b"])
+    expect(lines.map((line) => line.name)).toStrictEqual([TOTAL_LINE, "a (host-a)", "b (host-b)"])
   })
 
   it("adds the pairs that the plan does not have into one line, null only where none has a size", () => {
@@ -35,10 +35,16 @@ describe("sizeLines", () => {
 
     expect(lines.map((line) => [line.name, line.of, line.values])).toStrictEqual([
       [TOTAL_LINE, "total", [null, 2, 17]],
-      ["host-a a", 1, [null, null, 10]],
+      ["a (host-a)", 1, [null, null, 10]],
       [UNPLANNED_LINE, "left", [null, 2, 7]],
     ])
     expect(new Set(lines.map((line) => line.key)).size).toBe(3)
+  })
+
+  it("keeps the name of a policy that the plan does not have when it is the only one", () => {
+    const lines = sizeLines(sizes([3], pair("a", [1]), pair("old", [2])), [planned("a", 1)])
+
+    expect(lines.map((line) => [line.name, line.of])).toStrictEqual([[TOTAL_LINE, "total"], ["a", 1], ["old", "left"]])
   })
 
   it("gives no line to a policy of the plan that has no size", () => {

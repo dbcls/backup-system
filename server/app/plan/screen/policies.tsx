@@ -3,7 +3,7 @@ import { Fragment, useState } from "react"
 import type { ActualChange } from "~/estimate/actual"
 import type { HeldByPolicy, PlanEstimate } from "~/estimate/plan-estimate"
 import { formatNumber } from "~/format"
-import { Button, Callout, CellInput, CellSelect, Icon, Mono, Swatch, Table, Td, TextField, Th, Tr } from "~/ui"
+import { Button, Callout, CellInput, CellSelect, Icon, IconButton, Swatch, Table, Td, TextField, Th, Tr } from "~/ui"
 
 import type { Plan, Policy } from "../model"
 import { DEFAULT_MAX_REMOVED, DETAIL_FIELDS, everyLabel, MAX_EVERY_DAYS, MAX_KEEP_SNAPSHOTS, MAX_POLICIES, MAX_POLICY_NAME, minuteOf, minuteText, type PlanProblem, problemOf, WEEKDAYS, WEEKLY } from "../names"
@@ -76,10 +76,10 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
       <Table caption="ポリシー">
         <thead>
           <tr>
-            <Th>名前</Th>
-            <Th>写す間隔</Th>
-            <Th>起動する時刻</Th>
-            <Th>残す数</Th>
+            <Th>ポリシー</Th>
+            <Th>頻度</Th>
+            <Th>開始時刻</Th>
+            <Th>保持数</Th>
             <Th>保存先</Th>
             <Th />
           </tr>
@@ -121,11 +121,11 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
             }
             return (
               <Fragment key={one.id}>
-                <Tr>
+                <Tr joined={open}>
                   <Td nowrap>
                     <span className="inline-flex items-center gap-1.5">
                       <Swatch series={one.slot} />
-                      <CellInput label={`ポリシーの名前 (${index + 1} 行目)`} mono invalid={wrong} value={one.name} maxLength={MAX_POLICY_NAME} onChange={(event) => { change({ name: event.target.value }) }} />
+                      <CellInput label={`ポリシー名 (${index + 1} 行目)`} mono invalid={wrong} value={one.name} maxLength={MAX_POLICY_NAME} onChange={(event) => { change({ name: event.target.value }) }} />
                     </span>
                     <span className="mt-1.5 flex flex-col items-start gap-1">
                       <Button
@@ -134,20 +134,20 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
                         kind="quiet"
                         icon={open ? "chevron-down" : "chevron-right"}
                         aria-expanded={open}
-                        aria-label={`詳しい設定 (${index + 1} 行目のポリシー)`}
+                        aria-label={`詳細設定 (${index + 1} 行目のポリシー)`}
                         onClick={() => {
                           // A row with a refused value cannot be closed, and the button leaves it as it is.
                           setOpen(detailWrong || !open)
                         }}
                       >
-                        詳しい設定
+                        詳細設定
                       </Button>
-                      {!open && hasDetail(one) && <span className="text-fs-label text-ink-soft">変えています</span>}
+                      {!open && hasDetail(one) && <span className="text-fs-label text-ink-soft">変更あり</span>}
                     </span>
                   </Td>
                   <Td nowrap>
                     <CellInput
-                      label={`${one.name} の写す間隔の日数`}
+                      label={`${one.name} の頻度 (日数)`}
                       type="number"
                       width="number"
                       min={1}
@@ -161,12 +161,12 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
                   <Td nowrap>
                     <span className="flex flex-col items-start gap-1">
                       {one.everyDays === WEEKLY && (
-                        <CellSelect label={`${one.name} の起動する曜日`} value={one.weekday ?? 0} onChange={(event) => { change({ weekday: Number(event.target.value) }) }}>
+                        <CellSelect label={`${one.name} の曜日`} value={one.weekday ?? 0} onChange={(event) => { change({ weekday: Number(event.target.value) }) }}>
                           {WEEKDAYS.map((day, number) => <option key={day} value={number}>{day}</option>)}
                         </CellSelect>
                       )}
                       <CellInput
-                        label={`${one.name} の起動する時刻`}
+                        label={`${one.name} の開始時刻`}
                         type="time"
                         width="time"
                         mono
@@ -182,7 +182,7 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
                       <span className="mt-1 flex w-36 flex-col items-start gap-1 whitespace-normal">
                         <span className="flex items-start gap-1 text-fs-label leading-snug text-warn-fg">
                           <Icon name="triangle-alert" className="mt-[0.2em]" />
-                          他のサービスの実行が多い時刻です
+                          混み合う時刻です
                         </span>
                         <Button type="button" size="xs" kind="quiet" icon="clock" onClick={() => { change({ startMinute: suggestion }) }}>{`${minuteText(suggestion)} に変更`}</Button>
                       </span>
@@ -190,7 +190,7 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
                   </Td>
                   <Td nowrap>
                     <CellInput
-                      label={`${one.name} の残す snapshot の数`}
+                      label={`${one.name} の保持数`}
                       type="number"
                       width="number"
                       min={1}
@@ -198,7 +198,7 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
                       value={one.keepSnapshots === 0 ? "" : one.keepSnapshots}
                       onChange={(event) => { change({ keepSnapshots: numberOf(event.target.value) }) }}
                     />
-                    {" 個"}
+                    {" 世代"}
                     <span className="mt-0.5 block text-fs-label text-ink-soft">{`${formatNumber(one.everyDays * one.keepSnapshots)} 日分`}</span>
                   </Td>
                   <Td>
@@ -213,43 +213,40 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
                         change({ destination: name, ...(typeOf(name) === "s3" ? {} : { credentialsFile: "" }) })
                       }}
                     >
-                      <option value="">選んでいません</option>
-                      {choosable.map((each) => <option key={each.name} value={each.name}>{`${each.label}${each.closed ? " (新しく選べない)" : ""}`}</option>)}
+                      <option value="">選択してください</option>
+                      {choosable.map((each) => <option key={each.name} value={each.name}>{`${each.label}${each.closed ? " (新規選択停止中)" : ""}`}</option>)}
                     </CellSelect>
                     <span className="mt-0.5 block text-fs-label text-ink-soft">
-                      {`写す大きさ ${sizeText(mine?.usage.latestBytes ?? 0)}、1 日に変わる量 ${sizeText(mine?.usage.dailyChangeBytes ?? 0)}`}
-                      {measured !== undefined && ` (実際は ${sizeText(measured.dailyBytes)})`}
+                      {`サイズ ${sizeText(mine?.usage.latestBytes ?? 0)}、変更量 ${sizeText(mine?.usage.dailyChangeBytes ?? 0)}/日`}
+                      {measured !== undefined && ` (実績 ${sizeText(measured.dailyBytes)}/日)`}
                     </span>
                   </Td>
                   <Td align="right">
-                    <Button
-                      type="button"
-                      size="xs"
-                      kind="quiet"
-                      icon="trash"
-                      aria-label={`削除 (${index + 1} 行目のポリシー)`}
-                      onClick={() => {
+                    <span className="inline-flex h-7 items-center">
+                      <IconButton
+                        type="button"
+                        icon="trash"
+                        label={`削除 (${index + 1} 行目のポリシー)`}
+                        onClick={() => {
                         // The next policy that is added can get the id of this one, and starts closed and with nothing typed.
-                        setOpen(false)
-                        setPercent(null)
-                        dispatch({ type: "remove-policy", id: one.id })
-                      }}
-                    >
-                      削除
-                    </Button>
+                          setOpen(false)
+                          setPercent(null)
+                          dispatch({ type: "remove-policy", id: one.id })
+                        }}
+                      />
+                    </span>
                   </Td>
                 </Tr>
                 {open && (
                   <Tr>
                     <Td span={6}>
-                      <div role="group" aria-label={`${one.name} の詳しい設定`} className="flex flex-wrap items-start gap-x-6 gap-y-3 pb-2 pl-5 whitespace-normal">
+                      <div role="group" aria-label={`${one.name} の詳細設定`} className="flex flex-wrap items-start gap-x-6 gap-y-3 pb-2 pl-5 whitespace-normal">
                         <TextField
-                          label="消えるファイルの上限 (%)"
+                          label="削除の上限 (%)"
                           inputMode="numeric"
                           width="narrow"
                           autoComplete="off"
                           placeholder={String(DEFAULT_MAX_REMOVED)}
-                          hint={`空にすると ${DEFAULT_MAX_REMOVED}% です。`}
                           value={percents.get(one.id) ?? (one.maxRemoved === null ? "" : String(one.maxRemoved))}
                           error={problemOf(problems, { policy: one.id }, "maxRemoved")}
                           onChange={(event) => {
@@ -258,44 +255,30 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
                           }}
                         />
                         <TextField
-                          label="lock のファイル"
+                          label="lock ファイル"
                           mono
                           width="short"
                           spellCheck={false}
                           autoComplete="off"
-                          hint={(
-                            <>
-                              {"zuke run が、実行の間 lock するファイルです。空にすると、実行の設定と同じ directory の "}
-                              <Mono>{`${one.name}.lock`}</Mono>
-                              {" です。"}
-                            </>
-                          )}
+                          placeholder={`${one.name}.lock`}
                           value={one.lockFile}
                           error={problemOf(problems, { policy: one.id }, "lockFile")}
                           onChange={(event) => { changeDetail({ lockFile: event.target.value }) }}
                         />
                         {typeOf(one.destination) === "s3" && (
                           <TextField
-                            label="鍵のファイル"
+                            label="鍵ファイル"
                             mono
                             width="short"
                             spellCheck={false}
                             autoComplete="off"
-                            hint={(
-                              <>
-                                {"保存先の鍵を書いたファイルです。空にすると、実行の設定と同じ directory の "}
-                                <Mono>{`${one.destination ?? ""}.credentials`}</Mono>
-                                {" です。"}
-                              </>
-                            )}
+                            placeholder={`${one.destination ?? ""}.credentials`}
                             value={one.credentialsFile}
                             error={problemOf(problems, { policy: one.id }, "credentialsFile")}
                             onChange={(event) => { changeDetail({ credentialsFile: event.target.value }) }}
                           />
                         )}
-                        <p className="w-full text-fs-label leading-relaxed text-ink-soft">
-                          1 回の実行で消えるファイルの数が、保存先にあるファイルの数に対して、上限の割合を超えると、zuke run は、保存先を変えずに、失敗として終わります。
-                        </p>
+                        <p className="w-full text-fs-label text-ink-soft">1 回の実行で消えるファイルの割合が上限を超えると、コピーを中止します。</p>
                       </div>
                     </Td>
                   </Tr>
@@ -317,14 +300,13 @@ export function Policies({ plan, read, estimate, destinations, quiet, actual, he
         >
           ポリシーを追加
         </Button>
-        <span className="text-fs-label text-ink-soft">{`ポリシーは ${MAX_POLICIES} 個までです。起動する時刻は、ホストの時計の時刻です。`}</span>
+        <span className="text-fs-label text-ink-soft">{added === null ? `ポリシーは ${MAX_POLICIES} 個までです。` : "開始時刻は、ホストの時計の時刻です。"}</span>
       </div>
 
       {moved.length > 0 && (
         <div className="mt-3">
           <Callout tone="warn">
-            {moved.map((one) => <Mono key={one.id}>{`${one.name} `}</Mono>)}
-            の名前か保存先を変えました。保存して、ホストの実行の設定を置き換えると、zuke run が、新しい場所に全てを送り直します。前のデータは保存先に残ります。
+            {`${moved.map((one) => one.name).join("、")} の名前か保存先を変更しました。反映後の最初の実行で、全てのデータを送り直します。以前のデータは、元の保存先に残ります。`}
           </Callout>
         </div>
       )}

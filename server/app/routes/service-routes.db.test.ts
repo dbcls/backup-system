@@ -26,7 +26,6 @@ import * as run from "./service-run"
 import * as runs from "./service-runs"
 import * as settings from "./service-settings"
 import * as setup from "./service-setup"
-import * as register from "./services-new"
 
 /** The guards and the intents of the screens of the services, against the test database. */
 const db = getDb()
@@ -38,8 +37,7 @@ const ADMIN = { sub: "sub-admin", accountName: "admin", name: "Admin" }
 // The generated types of a loader and an action name the parameters of their
 // own address; the handler takes the general types.
 const handler = createStaticHandler([
-  { id: "home", path: "/", loader: home.loader as LoaderFunction },
-  { id: "register", path: "/services/new", loader: register.loader as LoaderFunction, action: register.action as ActionFunction },
+  { id: "home", path: "/", loader: home.loader as LoaderFunction, action: home.action as ActionFunction },
   {
     id: "frame",
     path: "/services/:id",
@@ -81,7 +79,7 @@ async function ask(path: string, cookie: string | null, fields?: Fields, routeId
     ? { headers }
     : { method: "POST", headers, body: new URLSearchParams(fields) })
   // At the address of a service itself, the handler would take the frame: an index route is named.
-  const target = routeId ?? (/^\/services\/(?!new$)[^/?]+$/.test(path) ? "overview" : undefined)
+  const target = routeId ?? (/^\/services\/[^/?]+$/.test(path) ? "overview" : undefined)
   const answer: unknown = await handler.queryRoute(request, target === undefined ? undefined : { routeId: target }).then((value: unknown) => value, (error: unknown) => error)
   if (!(answer instanceof Response)) return { status: 200, location: null, body: answer }
   // The handler makes a JSON response of what a route returns with `data()`.
@@ -96,6 +94,19 @@ async function ask(path: string, cookie: string | null, fields?: Fields, routeId
 }
 
 /** The screens of a service that everybody who may see it reads, as what follows the address of the service. */
+type HomeBody = Awaited<ReturnType<typeof home.loader>>
+
+/** The front page of a person who has services to see. */
+async function listOf(cookie: string, path = "/") {
+  const body = (await ask(path, cookie)).body as HomeBody
+  if (body.view !== "list") throw new Error(`the front page shows ${body.view}`)
+  return body
+}
+
+const namesOn = async (cookie: string, path = "/") => (await listOf(cookie, path)).listing.rows.map((one) => one.label)
+
+const serviceCount = async () => (await db.select({ id: service.id }).from(service)).length
+
 const READ = ["", "/runs", `/runs/${runIdOf(1)}`, "/setup"]
 
 /** The screens of a service that only an owner opens. */
@@ -116,8 +127,8 @@ afterEach(() => {
 })
 
 describe("the screens of a service, for somebody who is not signed in", () => {
-  it.each(["/services/new", ...[...READ, ...OWNED, "/zuke.json"].map((suffix) => `service${suffix}`)])("sends %s to sign in and back", async (what) => {
-    const path = what.startsWith("service/") || what === "service" ? `/services/${serviceId}${what.slice("service".length)}` : what
+  it.each([...READ, ...OWNED, "/zuke.json"])("sends the screen of a service at %j to sign in and back", async (suffix) => {
+    const path = `/services/${serviceId}${suffix}`
 
     const answer = await ask(path, null)
 
@@ -133,13 +144,14 @@ describe("the screens of a service, for somebody who is not signed in", () => {
     const before = await tokenOf(db, serviceId)
 
     expect((await ask(`/services/${serviceId}/settings`, null, { intent: "reissue-token" })).status).toBe(302)
-    expect((await ask("/services/new", null, { label: "x" })).status).toBe(302)
+    expect((await ask("/", null, { label: "x" })).status).toBe(302)
 
     expect(await tokenOf(db, serviceId)).toBe(before)
+    expect(await serviceCount()).toBe(1)
   })
 
   it("shows the front page with no list of services", async () => {
-    expect((await ask("/", null)).body).toStrictEqual({ services: null })
+    expect((await ask("/", null)).body).toStrictEqual({ view: "sign-in" })
   })
 })
 
@@ -169,8 +181,8 @@ describe("the screens of a service, for somebody who may not see it", () => {
     expect(await findService(db, { ...ADMIN, isAdmin: true }, serviceId)).toMatchObject({ label: "of alice", owners: [{ accountName: "alice" }] })
   })
 
-  it("lists none of it on the front page", async () => {
-    expect((await ask("/", await signedIn(BOB))).body).toStrictEqual({ services: [] })
+  it("shows the first steps on the front page, and nothing of the service", async () => {
+    expect((await ask("/", await signedIn(BOB))).body).toStrictEqual({ view: "first" })
   })
 })
 
@@ -209,9 +221,9 @@ describe("the screens of a service, for an administrator who is not an owner", (
   })
 
   it("lists the service on the front page", async () => {
-    const answer = await ask("/", await signedIn(ADMIN))
+    const body = await listOf(await signedIn(ADMIN))
 
-    expect(answer.body).toMatchObject({ services: [{ id: serviceId, label: "of alice", status: "success", destinations: [{ name: "object-storage", label: null }], totalBytes: 1200, owners: ["alice"] }] })
+    expect(body).toMatchObject({ isAdmin: true, listing: { total: 1, rows: [{ id: serviceId, label: "of alice", status: "success", destinations: [{ name: "object-storage", label: null }], totalBytes: 1200, mine: false }] } })
   })
 })
 
@@ -226,9 +238,9 @@ describe("the front page", () => {
     const another = await createService(db, ALICE, { label: "a succeeds", backup: true })
     await storeTestRun(another, { minute: 4, status: "success" })
 
-    const answer = await ask("/", await signedIn(ALICE))
+    const body = await listOf(await signedIn(ALICE))
 
-    expect((answer.body as { services: { label: string, status: string }[] }).services.map((one) => [one.label, one.status])).toStrictEqual([
+    expect(body.listing.rows.map((one) => [one.label, one.status])).toStrictEqual([
       ["z fails", "failure"],
       ["y runs", "running"],
       ["a succeeds", "success"],
@@ -236,6 +248,46 @@ describe("the front page", () => {
       ["a is not installed", "not-installed"],
       ["b is not backed up", "no-backup"],
     ])
+  })
+
+  it("shows an administrator who owns no service the services of everybody, and none of them as their own", async () => {
+    await createService(db, BOB, { label: "of bob", backup: true })
+    const cookie = await signedIn(ADMIN)
+
+    expect((await namesOn(cookie)).sort()).toStrictEqual(["of alice", "of bob"])
+    const mine = await listOf(cookie, "/?mine=1")
+    expect([mine.query.mine, mine.listing.total, mine.listing.choices.mine]).toStrictEqual([true, 0, 0])
+  })
+
+  it.each(["", "?mine=", "?mine=0", "?mine=1", "?size=all&page=9"])("shows an owner their own services only at /%s", async (search) => {
+    await createService(db, BOB, { label: "of bob", backup: true })
+
+    const body = await listOf(await signedIn(ALICE), `/${search}`)
+
+    expect(body.listing.rows.map((one) => one.label)).toStrictEqual(["of alice"])
+    expect(body.isAdmin).toBe(false)
+  })
+
+  it("tells an owner nothing of a destination that only a service of somebody else has", async () => {
+    const other = await createService(db, BOB, { label: "of bob", backup: true })
+    await storeTestRun(other, { minute: 2, status: "success", policies: [{ name: "daily", destination: { name: "only-of-bob" } }] })
+    const cookie = await signedIn(ALICE)
+
+    for (const search of ["?destination=only-of-bob", "?unregistered=1&destination=only-of-bob"]) {
+      expect(await namesOn(cookie, `/${search}`)).not.toContain("of bob")
+    }
+    // The name that the address has is a choice, with no service: nothing of the other service is in it.
+    const { listing } = await listOf(cookie, "/?destination=only-of-bob")
+    expect(listing).toMatchObject({ total: 0, rows: [], choices: { destinations: [{ name: "only-of-bob", label: "only-of-bob", count: 0 }], unregistered: 1 } })
+  })
+
+  it("applies the address to the services that the person may see", async () => {
+    await createService(db, ALICE, { label: "ｚｕｋｅ", backup: false })
+    const cookie = await signedIn(ALICE)
+
+    expect(await namesOn(cookie, "/?name=ZUKE")).toStrictEqual(["ｚｕｋｅ"])
+    expect(await namesOn(cookie, "/?status=success")).toStrictEqual(["of alice"])
+    expect(await namesOn(cookie, "/?sort=size&order=asc")).toStrictEqual(["of alice", "ｚｕｋｅ"])
   })
 })
 
@@ -281,7 +333,7 @@ describe("the screens of a service, for an owner", () => {
       service: { mine: true, backup: true },
       policies: [
         { host: "host-a", policy: "daily", inConfig: true, every: "1d", keepSnapshots: 30, finished: { status: "success" }, totalBytes: 1200 },
-        { host: "host-a", policy: "weekly", inConfig: true, every: "7d", keepSnapshots: 8, finished: { status: "failure", reason: "the destination refused the connection" }, totalBytes: null },
+        { host: "host-a", policy: "weekly", inConfig: true, every: "7d", keepSnapshots: 8, finished: { status: "failure", problem: "the destination refused the connection" }, totalBytes: null },
       ],
       runs: [{ id: runIdOf(5), status: "failure" }, { id: runIdOf(1), status: "success", totalBytes: 1200 }],
     })
@@ -293,15 +345,30 @@ describe("the screens of a service, for an owner", () => {
     const cookie = await signedIn(ALICE)
 
     const first = (await ask(`/services/${serviceId}/runs`, cookie)).body as { page: number, total: number, runs: { id: string }[] }
-    const second = (await ask(`/services/${serviceId}/runs?page=2`, cookie)).body as typeof first
+    const third = (await ask(`/services/${serviceId}/runs?page=3`, cookie)).body as typeof first
     const far = (await ask(`/services/${serviceId}/runs?page=99`, cookie)).body as typeof first
 
-    expect([first.page, first.total, first.runs.length, first.runs[0]?.id]).toStrictEqual([1, 55, 50, runIdOf(55)])
-    expect([second.page, second.runs.length, second.runs.at(-1)?.id]).toStrictEqual([2, 5, runIdOf(1)])
-    expect([far.page, far.total, far.runs]).toStrictEqual([99, 55, []])
+    expect([first.page, first.total, first.runs.length, first.runs[0]?.id]).toStrictEqual([1, 55, 20, runIdOf(55)])
+    expect([third.page, third.runs.length, third.runs.at(-1)?.id]).toStrictEqual([3, 15, runIdOf(1)])
+    // A page after the last one shows the last one.
+    expect([far.page, far.total, far.runs]).toStrictEqual([3, 55, third.runs])
     for (const page of ["0", "-1", "1.5", "x", "", "1e3"]) {
       expect(((await ask(`/services/${serviceId}/runs?page=${page}`, cookie)).body as typeof first).page).toBe(1)
     }
+  })
+
+  it("keeps the history to what the address asks for, and says how many files a partial run left out", async () => {
+    await storeTestRun(serviceId, { minute: 2, status: "partial" })
+    await storeTestRun(serviceId, { minute: 3, status: "failure", policy: "weekly" })
+    const cookie = await signedIn(ALICE)
+    const history = async (search: string) => (await ask(`/services/${serviceId}/runs${search}`, cookie)).body as { total: number, runs: { id: string, problem: string | null }[] }
+
+    expect(await history("?status=partial&status=success&policy=daily")).toMatchObject({
+      total: 2,
+      runs: [{ id: runIdOf(2), problem: "コピーできなかったファイルが 1 個あります。" }, { id: runIdOf(1), problem: null }],
+    })
+    expect(await history("?policy=daily&status=failure")).toMatchObject({ total: 0, runs: [] })
+    expect(await history("?host=nobody")).toMatchObject({ total: 0, runs: [] })
   })
 
   it("answers 404 for a run of another service and for an id that no run has", async () => {
@@ -398,7 +465,7 @@ describe("registering a service", () => {
   it("makes the service for the person and goes to the steps that put zuke on a host", async () => {
     const cookie = await signedIn(BOB)
 
-    const answer = await ask("/services/new", cookie, { label: "  of bob  " })
+    const answer = await ask("/", cookie, { label: "  of bob  " })
 
     expect(answer.status).toBe(302)
     const id = /^\/services\/([0-9a-f-]{36})\/setup$/.exec(answer.location ?? "")?.[1] ?? ""
@@ -409,7 +476,7 @@ describe("registering a service", () => {
   it("goes to the overview of a service that is not backed up", async () => {
     const cookie = await signedIn(BOB)
 
-    const answer = await ask("/services/new", cookie, { label: "of bob", backup: "no" })
+    const answer = await ask("/", cookie, { label: "of bob", backup: "no" })
 
     const id = /^\/services\/([0-9a-f-]{36})$/.exec(answer.location ?? "")?.[1] ?? ""
     expect((await ask(`/services/${id}`, cookie, undefined, "frame")).body).toMatchObject({ service: { backup: false }, status: "no-backup" })
@@ -420,17 +487,18 @@ describe("registering a service", () => {
     ["an empty name", { label: "   " }],
     ["a name of two lines", { label: "a\nb" }],
     ["a name that is too long", { label: "a".repeat(101) }],
-  ])("refuses %s with 400 and makes no service", async (_what, fields) => {
+  ])("refuses %s with 400 and makes no service", async (_what, fields: Record<string, string>) => {
     const cookie = await signedIn(BOB)
 
-    expect((await ask("/services/new", cookie, fields)).status).toBe(400)
-    expect((await ask("/", cookie)).body).toStrictEqual({ services: [] })
+    expect((await ask("/", cookie, fields)).status).toBe(400)
+    expect((await ask("/", cookie)).body).toStrictEqual({ view: "first" })
+    expect(await serviceCount()).toBe(1)
   })
 
   it("backs the service up unless the form says not to", async () => {
     const cookie = await signedIn(BOB)
 
-    const answer = await ask("/services/new", cookie, { label: "s", backup: "something else" })
+    const answer = await ask("/", cookie, { label: "s", backup: "something else" })
 
     expect(answer.location).toMatch(/\/setup$/)
   })
@@ -541,7 +609,7 @@ describe("the setup screen of a service with a plan", () => {
 
     const admin = await ask(`/services/${serviceId}/setup`, await signedIn(ADMIN))
 
-    expect(admin.body).toMatchObject({ setup: null, copies: [{ host: OTHER_HOST }, { host: HOST, state: "different" }] })
+    expect(admin.body).toMatchObject({ setup: null, copies: [{ host: HOST, state: "different" }, { host: OTHER_HOST }] })
     const text = JSON.stringify(admin.body)
     // The lines of the command are there, so the absence of the value says something.
     expect(text).toContain("SECRET_NAME")
@@ -570,12 +638,12 @@ describe("the setup screen of a service with a plan", () => {
     const body = answer.body as { saved: { byName: string }, copies: Copy[], setup: { hosts: { host: string, differs: boolean }[] } }
     expect(body.saved.byName).toBe("alice")
     expect(body.copies.map((one) => [one.host, one.state, one.startedAt, one.afterSave])).toStrictEqual([
-      [OTHER_HOST, "absent", null, false],
-      // The run arrived before the plan of the case was saved.
+      // The host that needs a look comes first. Its run arrived before the plan of the case was saved.
       [HOST, "different", "2026-12-01T00:01:00.000Z", false],
+      [OTHER_HOST, "absent", null, false],
     ])
-    expect(body.copies[0]).toMatchObject({ text: null, lines: null })
-    expect(body.copies[1]?.lines?.length).toBeGreaterThan(0)
+    expect(body.copies[0]?.lines?.length).toBeGreaterThan(0)
+    expect(body.copies[1]).toMatchObject({ text: null, lines: null })
     expect(body.setup.hosts.map((one) => [one.host, one.differs])).toStrictEqual([[OTHER_HOST, false], [HOST, true]])
   })
 
@@ -584,7 +652,7 @@ describe("the setup screen of a service with a plan", () => {
 
     const answer = await ask(`/services/${serviceId}/setup`, await signedIn(ALICE))
 
-    expect((answer.body as { copies: Copy[] }).copies.map((one) => one.afterSave)).toStrictEqual([false, true])
+    expect((answer.body as { copies: Copy[] }).copies.map((one) => one.afterSave)).toStrictEqual([true, false])
   })
 
   it("counts in the frame the hosts that run another file than the plan makes, and not a host that the plan does not have", async () => {
@@ -770,8 +838,8 @@ describe("the sizes, the links and the late runs on the overview", () => {
 
 describe("the growth on the front page", () => {
   const growths = async (): Promise<Record<string, number | null>> => {
-    const { services } = (await ask("/", await signedIn(ALICE))).body as { services: { label: string, growthBytes: number | null }[] }
-    return Object.fromEntries(services.map((one) => [one.label, one.growthBytes]))
+    const { listing } = await listOf(await signedIn(ALICE))
+    return Object.fromEntries(listing.rows.map((one) => [one.label, one.growthBytes]))
   }
 
   it("is nothing for a pair with less than seven days of results, and for a service with no run", async () => {
@@ -794,7 +862,7 @@ describe("the estimates on the overview", () => {
   interface Row {
     host: string
     policy: string
-    estimate: { totalBytes: number, dailyBytes: number, partial: boolean } | null
+    overEstimate: number | null
   }
 
   beforeEach(async () => {
@@ -804,16 +872,29 @@ describe("the estimates on the overview", () => {
     await storeTestRun(serviceId, { minute: 3, status: "success", host: "host-z", policy: "daily" })
   })
 
-  it.each([["an owner", ALICE], ["an administrator who is not an owner", ADMIN]])("are given to %s, and null for a row that the plan does not have", async (_who, person) => {
+  const overOf = (answer: Answer) => (answer.body as { policies: Row[] }).policies.map((one) => [one.host, one.policy, one.overEstimate])
+
+  // The plan estimates 1,000 bytes and 5 bytes for each of the 30 snapshots; the run of the case before holds 1,200.
+  it.each([["an owner", ALICE], ["an administrator who is not an owner", ADMIN]])("are said to %s for a row that holds more, and for no row that the plan does not have", async (_who, person) => {
     const answer = await ask(`/services/${serviceId}`, await signedIn(person))
 
-    const rows = (answer.body as { policies: Row[] }).policies.map((one) => [one.host, one.policy, one.estimate])
-    expect(rows.sort()).toStrictEqual([
-      ["host-a", "daily", { totalBytes: 1000 + 5 * 30, dailyBytes: 5, partial: false }],
+    const rows = overOf(answer)
+    // The policy of the plan comes first.
+    expect(rows[0]).toStrictEqual(["host-a", "daily", 1000 + 5 * 30])
+    expect(rows.slice(1).sort()).toStrictEqual([
       ["host-a", "weekly", null],
       ["host-z", "daily", null],
     ])
     expect(JSON.stringify(answer.body)).not.toContain(await tokenOf(db, serviceId))
+  })
+
+  it.each([
+    ["just as much as the estimate", 950, null],
+    ["one byte more", 951, 1150],
+  ])("are compared with a row that holds %s", async (_what, currentBytes, over) => {
+    await storeTestRun(serviceId, { minute: 4, status: "success", currentBytes })
+
+    expect(overOf(await ask(`/services/${serviceId}`, await signedIn(ALICE)))[0]).toStrictEqual(["host-a", "daily", over])
   })
 })
 

@@ -24,11 +24,22 @@ export function tab(page: Page, name: string) {
   return page.getByRole("navigation", { name: /の画面$/ }).getByRole("link", { name, exact: true })
 }
 
+/** Opens the dialog of the list in which a service is registered. */
+export async function openRegistration(page: Page) {
+  await page.getByRole("button", { name: "サービスを登録", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "サービスを登録" })
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+
 /** Registers a service that is backed up, and stays on the steps that put zuke on a host. */
 export async function register(page: Page, label: string): Promise<void> {
-  await page.goto("/services/new")
-  await page.getByLabel("サービス名").fill(label)
-  await page.getByRole("button", { name: "登録", exact: true }).click()
+  await page.goto("/")
+  // The script of the screen has to run before the button opens the dialog.
+  await page.waitForLoadState("networkidle")
+  const dialog = await openRegistration(page)
+  await dialog.getByLabel("サービス名").fill(label)
+  await dialog.getByRole("button", { name: "登録", exact: true }).click()
   await page.waitForURL("**/setup")
 }
 
@@ -36,7 +47,7 @@ export async function register(page: Page, label: string): Promise<void> {
  * Sends a run that succeeded, as `zuke run` on a host would, for a policy
  * that copies to the named destination.
  */
-export async function sendRun(page: Page, config: ShownConfig, run: { id: string, destination: string, currentBytes: number, historyBytes: number }): Promise<void> {
+export async function sendRun(page: Page, config: ShownConfig, run: { id: string, destination: string, currentBytes: number, historyBytes: number, startedAt?: string, finishedAt?: string }): Promise<void> {
   const answer = await page.request.put(`/api/v1/runs/${run.id}`, {
     headers: { Authorization: `Bearer ${config.server.token}` },
     data: {
@@ -45,8 +56,8 @@ export async function sendRun(page: Page, config: ShownConfig, run: { id: string
       policy: "daily",
       config: { service: config.service, server: { url: config.server.url }, policies: [{ name: "daily", every: "1d", keep_snapshots: 30, destination: { name: run.destination, type: "local", path: "/mnt/e2e" } }] },
       status: "success",
-      started_at: "2026-12-23T19:00:00Z",
-      finished_at: "2026-12-23T19:36:00Z",
+      started_at: run.startedAt ?? "2026-12-23T19:00:00Z",
+      finished_at: run.finishedAt ?? "2026-12-23T19:36:00Z",
       snapshot: "20261223T190000Z",
       after_stopped_run: false,
       changes: { new: 1, changed: 0, removed: 0, unchanged: 10 },

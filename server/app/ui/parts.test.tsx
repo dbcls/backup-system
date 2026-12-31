@@ -145,9 +145,28 @@ describe("LineChart", () => {
     expect(drawn.map((path) => path.match(/[ML]/g)?.join(""))).toStrictEqual(["ML", "ML", "M"])
   })
 
-  it("has a legend only for two lines or more", () => {
-    expect(chart([total])).not.toContain("<ul")
-    expect(chart([total, daily]).match(/<li /g)).toHaveLength(2)
+  it("names every line at its end, the names apart even where the lines end together", () => {
+    const together = [total, { ...daily, values: [null, 10, 70] }, { ...weekly, values: [null, null, 69] }]
+    const names = [...chart(together).matchAll(/<g><title>([^<]*)<\/title><line [^>]*><\/line><text x="[^"]*" y="([^"]*)"/g)].map((found) => ({ name: found[1], y: Number(found[2]) }))
+
+    expect(names.map((one) => one.name)).toStrictEqual(["合計", "daily", "weekly"])
+    const places = names.map((one) => one.y).sort((a, b) => a - b)
+    places.slice(1).forEach((place, index) => {
+      expect(place - (places[index] ?? 0)).toBeGreaterThanOrEqual(14.9)
+    })
+  })
+
+  it("names no line that has no value", () => {
+    expect(chart([{ ...total, values: [null, null, null] }])).not.toContain("<title>")
+  })
+
+  it("leaves out the middle of a long name in the figure, and keeps the whole of it for a reader who points at it", () => {
+    const markup = chart([{ ...daily, name: "daily (production-db-01)" }, { ...weekly, name: "daily (production-db-02)" }, { ...total, name: "exactly-18-letters" }])
+
+    expect(markup).toContain("<title>daily (production-db-01)</title>")
+    expect(markup).toContain(">daily (pr…n-db-01)</text>")
+    expect(markup).toContain(">daily (pr…n-db-02)</text>")
+    expect(markup).toContain(">exactly-18-letters</text>")
   })
 
   it("has every value in the table, the newest day first, and a dash where there is none", () => {

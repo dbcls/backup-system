@@ -3,15 +3,17 @@ import { Link } from "react-router"
 
 import { formatNumber } from "~/format"
 
-import { buttonClass } from "./button"
 import { cn } from "./cn"
 import { Icon } from "./icons"
 
 interface PagerProps {
   /** The open page, from 1. */
   page: number
-  perPage: number
+  /** Null for a list that is on one page, whatever its length. */
+  perPage: number | null
   total: number
+  /** The address of a page. */
+  at?: (page: number) => string
 }
 
 /** The first and the last row of a page, from 1. Both are 0 when there is no row. */
@@ -28,30 +30,60 @@ export function pageOf(url: URL): number {
   return Number(asked)
 }
 
-/** Which rows of a list are shown, and the links to the page before and the page after. */
-export function Pager({ page, perPage, total }: PagerProps) {
-  const { first, last } = pageRange(page, perPage, total)
-  const step = (to: number, content: ReactNode, on: boolean) => on
-    ? <Link to={to === 1 ? "." : `?page=${to}`} className={buttonClass("secondary", "sm")}>{content}</Link>
-    : <span aria-disabled="true" className={cn(buttonClass("secondary", "sm"), "cursor-not-allowed opacity-55")}>{content}</span>
+/**
+ * The pages that a list offers: the first, the last, the two on each side of
+ * the open one, and pages that are twice as far away each time. Every page is
+ * a few steps from every other one, and the row stays short.
+ */
+export function offeredPages(page: number, count: number): number[] {
+  if (count < 1) return []
+  const open = Math.min(Math.max(page, 1), count)
+  const offered = new Set([1, open, count])
+  for (const away of [1, 2]) {
+    if (open - away > 1) offered.add(open - away)
+    if (open + away < count) offered.add(open + away)
+  }
+  for (let away = 5; away < count; away = away * 2 + 1) {
+    if (open - away > 1) offered.add(open - away)
+    if (open + away < count) offered.add(open + away)
+  }
+  return [...offered].sort((a, b) => a - b)
+}
+
+const CELL = "inline-flex h-7 min-w-7 items-center justify-center rounded-tag border px-1.5 leading-none tabular-nums transition-colors"
+const STEP = cn(CELL, "border-border-soft bg-surface text-brand hover:border-brand hover:bg-brand-soft")
+
+function plainAddress(page: number): string {
+  return page === 1 ? "." : `?page=${page}`
+}
+
+/** Which rows of a list are shown, of how many, and the links to the other pages. A list on one page has no link. */
+export function Pager({ page, perPage, total, at = plainAddress }: PagerProps) {
+  const { first, last } = pageRange(page, perPage ?? Math.max(1, total), total)
+  const count = perPage === null ? 1 : Math.ceil(total / perPage)
+  const arrow = (to: number, name: string, content: ReactNode) => to >= 1 && to <= count && (
+    <Link to={at(to)} aria-label={name} title={name} className={STEP}>{content}</Link>
+  )
 
   return (
-    <div className="flex items-center justify-end gap-3 text-fs-label text-ink-soft">
-      <span className="font-mono tracking-mono">{`${formatNumber(first)}–${formatNumber(last)} / ${formatNumber(total)}`}</span>
-      <span className="flex gap-1">
-        {step(page - 1, (
-          <>
-            <Icon name="chevron-left" />
-            <span className="text-trim-cap">前へ</span>
-          </>
-        ), page > 1)}
-        {step(page + 1, (
-          <>
-            <span className="text-trim-cap">次へ</span>
-            <Icon name="chevron-right" />
-          </>
-        ), last < total)}
-      </span>
+    <div className="flex min-h-7 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-fs-body-sm text-ink-soft">
+      <span className="tabular-nums">{total <= 0 ? "0 件" : `${formatNumber(first)}–${formatNumber(last)} / ${formatNumber(total)} 件`}</span>
+      {count > 1 && (
+        <nav aria-label="ページ" className="flex flex-wrap items-center gap-1">
+          {arrow(page - 1, "前のページ", <Icon name="chevron-left" />)}
+          {offeredPages(page, count).map((one) => (
+            <Link
+              key={one}
+              to={at(one)}
+              aria-current={one === page ? "page" : undefined}
+              className={one === page ? cn(CELL, "border-brand bg-brand font-semibold text-white") : STEP}
+            >
+              {formatNumber(one)}
+            </Link>
+          ))}
+          {arrow(page + 1, "次のページ", <Icon name="chevron-right" />)}
+        </nav>
+      )}
     </div>
   )
 }

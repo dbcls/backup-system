@@ -35,6 +35,19 @@ describe("the header", () => {
     expect(html.match(/>Owner A</g)).toHaveLength(1)
   })
 
+  it("leads an administrator, and nobody else, to the screens of the administrators", () => {
+    expect(render({ ...OWNER, isAdmin: true })).toMatch(/<a[^>]*href="\/admins"[^>]*>(?:(?!<\/a>).)*Admin<\/a>/)
+    for (const account of [OWNER, null, undefined]) expect(render(account)).not.toContain("href=\"/admins\"")
+  })
+
+  it("has the two lists in the header for everybody who is signed in, and for nobody else", () => {
+    for (const account of [OWNER, { ...OWNER, isAdmin: true }]) {
+      const nav = /<nav aria-label="メイン"[^>]*>(.*?)<\/nav>/.exec(render(account))?.[1] ?? ""
+      expect([...nav.matchAll(/href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((found) => [found[1], found[2]])).toStrictEqual([["/", "Services"], ["/destinations", "Destinations"]])
+    }
+    expect(render(null)).not.toContain("aria-label=\"メイン\"")
+  })
+
   it("offers the way in to somebody who is not, and neither when that is unknown", () => {
     expect(render(null)).toContain("href=\"/auth/login\"")
     expect(render(null)).not.toContain("/auth/logout")

@@ -20,28 +20,29 @@ describe("DestinationName", () => {
     const html = render(<DestinationName name="object-storage" label="オブジェクトストレージ" />)
 
     expect(html).toMatch(/<a[^>]*href="\/destinations\/object-storage"[^>]*>オブジェクトストレージ<\/a>/)
-    expect(html).not.toContain("登録されていない")
+    expect(html).not.toContain("未登録")
   })
 
   it("shows the name of an unregistered destination, says so, and has no link", () => {
     const html = render(<DestinationName name="old-nas" label={null} />)
 
     expect(textOf(html)).toContain("old-nas")
-    expect(html).toContain("登録されていない")
+    expect(html).toContain("未登録")
     expect(html).not.toContain("<a")
   })
 })
 
 describe("DestinationNames", () => {
-  it("is a dash for no destination", () => {
-    expect(textOf(render(<DestinationNames items={[]} />))).toBe("–")
+  it("is empty for no destination", () => {
+    expect(textOf(render(<DestinationNames items={[]} />))).toBe("")
   })
 
-  it("separates the names, with no mark after the last one", () => {
+  it("writes each destination on a line of its own, with no mark between them", () => {
     const items = [{ name: "a", label: "A" }, { name: "b", label: null }, { name: "c", label: "C" }]
+    const html = render(<DestinationNames items={items} />)
 
-    expect(textOf(render(<DestinationNames items={items} />))).toBe("A、b登録されていない、C")
-    expect(textOf(render(<DestinationNames items={[{ name: "a", label: "A" }]} />))).toBe("A")
+    expect(html).toMatch(/^<span class="[^"]*flex-col[^"]*">/)
+    expect(textOf(html)).toBe("Ab未登録C")
   })
 })
 
@@ -67,7 +68,7 @@ describe("Usage", () => {
   it("says by how much it is over the limit", () => {
     const html = render(<Usage usageBytes={3 * TIB} capacityBytes={TIB} />)
 
-    expect(textOf(html)).toContain("容量を 2.00 TiB 超えています")
+    expect(textOf(html)).toContain("容量超過 2.00 TiB")
     expect(textOf(html)).not.toContain("空き")
     expect(html).toContain("aria-label=\"容量を超えて使用\"")
   })
@@ -114,22 +115,22 @@ describe("PriceNote", () => {
 
   it("writes the rate, its day and the day of the price list", () => {
     expect(textOf(render(<PriceNote rate={rate} lists={[tokyo]} />)))
-      .toBe("AWS の単価は、1 USD = 155.5 円 (日本銀行の 2026/12/24 の値) で換算しています。price list は 2026/12/15 の版です。")
+      .toBe("換算レート: 1 USD = 155.5 円 (日本銀行 2026/12/24)、AWS の price list: 2026/12/15 版")
   })
 
   it("says that the default rate is one", () => {
-    expect(textOf(render(<PriceNote rate={{ yenPerUsd: 150, date: null }} lists={[tokyo]} />))).toContain("1 USD = 150 円 (既定の値)")
+    expect(textOf(render(<PriceNote rate={{ yenPerUsd: 150, date: null }} lists={[tokyo]} />))).toContain("1 USD = 150 円 (既定値)")
   })
 
   it("says that a price list that was never fetched is a default", () => {
     const html = textOf(render(<PriceNote rate={rate} lists={[{ region: "ap-northeast-1", publishedAt: null }]} />))
 
-    expect(html).toContain("まだ取得できていないので、既定の値です。")
+    expect(html).toContain("price list: 未取得のため既定値")
   })
 
   it("names the regions of two price lists", () => {
     const html = textOf(render(<PriceNote rate={rate} lists={[tokyo, { region: "us-east-1", publishedAt: null }]} />))
 
-    expect(html).toContain("price list は、ap-northeast-1 が2026/12/15 の版、us-east-1 が既定の値です。")
+    expect(html).toContain("price list: ap-northeast-1 は 2026/12/15 版、us-east-1 は未取得のため既定値")
   })
 })

@@ -1,9 +1,12 @@
 import type { ReactNode } from "react"
+import fc from "fast-check"
 import { renderToStaticMarkup } from "react-dom/server"
 import { createRoutesStub } from "react-router"
 import { describe, expect, it } from "vitest"
 
-import { Breadcrumb, Button, Callout, Choice, CodeBlock, ConfirmButton, ExternalLink, IconButton, Instant, Meter, pageOf, Pager, pageRange, StatusTag, Table, Tabs, Td, TextArea, TextField, Th, Tr } from "./index"
+import { offeredPages } from "./pager"
+
+import { ArrowLink, Button, Callout, Choice, CodeBlock, ConfirmButton, ExternalLink, IconButton, Instant, Meter, pageOf, Pager, pageRange, StatusTag, Table, Tabs, Td, TextArea, TextField, Th, Tr } from "./index"
 
 /** The markup of the parts: what a reader who does not see the screen is told. */
 function render(node: ReactNode, at = "/"): string {
@@ -44,21 +47,88 @@ describe("pageOf", () => {
   })
 })
 
+describe("offeredPages", () => {
+  it.each([
+    [1, 0, []],
+    [1, 1, [1]],
+    [1, 5, [1, 2, 3, 5]],
+    [3, 5, [1, 2, 3, 4, 5]],
+    [1, 100, [1, 2, 3, 6, 12, 24, 48, 96, 100]],
+    [50, 100, [1, 3, 27, 39, 45, 48, 49, 50, 51, 52, 55, 61, 73, 97, 100]],
+    [0, 3, [1, 2, 3]],
+    [99, 2, [1, 2]],
+  ])("offers for page %d of %d the pages %j", (page, count, expected) => {
+    expect(offeredPages(page, count)).toStrictEqual(expected)
+  })
+
+  const open = fc.integer({ min: 1, max: 100_000 }).chain((count) => fc.tuple(fc.integer({ min: 1, max: count }), fc.constant(count)))
+
+  it("has the first, the open one, its neighbors and the last, in order, once, in a short row", () => {
+    fc.assert(fc.property(open, ([page, count]) => {
+      const offered = offeredPages(page, count)
+
+      expect(offered).toStrictEqual([...new Set(offered)].sort((a, b) => a - b))
+      for (const one of offered) expect(Number.isInteger(one) && one >= 1 && one <= count).toBe(true)
+      for (const one of [1, count, page - 2, page - 1, page, page + 1, page + 2]) {
+        if (one >= 1 && one <= count) expect(offered).toContain(one)
+      }
+      expect(offered.length).toBeLessThanOrEqual(7 + 2 * Math.ceil(Math.log2(count + 1)))
+    }))
+  })
+
+  it("leads from every page to every other one in a few steps", () => {
+    fc.assert(fc.property(open.chain(([from, count]) => fc.tuple(fc.constant(from), fc.integer({ min: 1, max: count }), fc.constant(count))), ([from, to, count]) => {
+      let at = from
+      let steps = 0
+      while (at !== to && steps <= 100) {
+        at = offeredPages(at, count).reduce((best, one) => Math.abs(one - to) < Math.abs(best - to) ? one : best, at)
+        steps += 1
+      }
+
+      expect(at).toBe(to)
+      expect(steps).toBeLessThanOrEqual(2 + Math.ceil(Math.log2(count + 1)))
+    }))
+  })
+})
+
 describe("Pager", () => {
+  const linkNamed = (html: string, name: string) => new RegExp(`<a aria-label="${name}"[^>]*href="([^"]*)"`).exec(html)?.[1]
+
   it("links to the page before and the page after, and says which rows are shown", () => {
     const html = render(<Pager page={2} perPage={50} total={120} />)
 
-    expect(html).toContain("51–100 / 120")
-    expect(html).toMatch(/<a[^>]*href="\/"[^>]*>(?:(?!<\/a>).)*前へ/)
-    expect(html).toMatch(/<a[^>]*href="\/\?page=3"[^>]*>(?:(?!<\/a>).)*次へ/)
+    expect(html).toContain("51–100 / 120 件")
+    expect(linkNamed(html, "前のページ")).toBe("/")
+    expect(linkNamed(html, "次のページ")).toBe("/?page=3")
+    expect(html).toMatch(/<a aria-current="page"[^>]*>2<\/a>/)
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1)
   })
 
-  it("has no link past either end", () => {
-    const html = render(<Pager page={1} perPage={50} total={20} />)
+  it("has no arrow past either end", () => {
+    const first = render(<Pager page={1} perPage={50} total={120} />)
+    const last = render(<Pager page={3} perPage={50} total={120} />)
 
-    expect(html).toContain("1–20 / 20")
+    expect([linkNamed(first, "前のページ"), linkNamed(first, "次のページ")]).toStrictEqual([undefined, "/?page=2"])
+    expect([linkNamed(last, "前のページ"), linkNamed(last, "次のページ")]).toStrictEqual(["/?page=2", undefined])
+  })
+
+  it("writes the addresses that it is given", () => {
+    const html = render(<Pager page={1} perPage={20} total={40} at={(page) => `/?size=20&page=${page}`} />)
+
+    expect(linkNamed(html, "次のページ")).toBe("/?size=20&amp;page=2")
+  })
+
+  it.each([
+    ["all the rows of a page", 20, 20, "1–20 / 20 件"],
+    ["a list on one page", null, 1500, "1–1,500 / 1,500 件"],
+    ["no row", 20, 0, "0 件"],
+    ["no row on one page", null, 0, "0 件"],
+  ])("has no link for %s", (_, perPage, total, text) => {
+    const html = render(<Pager page={1} perPage={perPage} total={total} />)
+
+    expect(html).toContain(text)
     expect(html).not.toContain("<a")
-    expect(html.match(/aria-disabled="true"/g)).toHaveLength(2)
+    expect(html).not.toContain("<nav")
   })
 })
 
@@ -151,12 +221,12 @@ describe("ConfirmButton", () => {
 
 describe("the parts that lead to another screen", () => {
   it("marks the open tab, at its own address and at the addresses under it", () => {
-    const items = [{ label: "概要", to: "/services/x", end: true }, { label: "実行の履歴", to: "/services/x/runs" }]
+    const items = [{ label: "概要", to: "/services/x", end: true }, { label: "実行履歴", to: "/services/x/runs" }]
     const open = (at: string) => /<a aria-current="page"[^>]*>([^<]+)<\/a>/.exec(render(<Tabs label="サービスの画面" items={items} />, at))?.[1]
 
     expect(open("/services/x")).toBe("概要")
-    expect(open("/services/x/runs")).toBe("実行の履歴")
-    expect(open("/services/x/runs/some-run")).toBe("実行の履歴")
+    expect(open("/services/x/runs")).toBe("実行履歴")
+    expect(open("/services/x/runs/some-run")).toBe("実行履歴")
     expect(open("/services/x/settings")).toBeUndefined()
   })
 
@@ -172,11 +242,12 @@ describe("the parts that lead to another screen", () => {
     expect(html).not.toContain("style=")
   })
 
-  it("marks the last part of a breadcrumb as the open screen, with no link", () => {
-    const html = render(<Breadcrumb items={[{ label: "サービス", to: "/" }, { label: "humandbs" }]} />)
+  it("leads back or on with an arrow on the side that it goes to", () => {
+    const back = render(<ArrowLink back to="/runs">実行履歴</ArrowLink>)
+    const on = render(<ArrowLink to="/runs">実行履歴</ArrowLink>)
 
-    expect(html).toMatch(/<a[^>]*href="\/"[^>]*>サービス<\/a>/)
-    expect(html).toMatch(/<span aria-current="page"[^>]*>humandbs<\/span>/)
+    expect(back).toMatch(/<a[^>]*href="\/runs"[^>]*><svg.*<\/svg>実行履歴<\/a>/)
+    expect(on).toMatch(/<a[^>]*href="\/runs"[^>]*>実行履歴<svg.*<\/svg><\/a>/)
   })
 
   it("opens a link to another site in a new tab, without the referrer, and says so", () => {

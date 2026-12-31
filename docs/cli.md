@@ -16,8 +16,8 @@
 
 | コマンド | すること |
 |---|---|
-| `zuke scan` | 指定した directory の下の、directory ごとのファイルの数と大きさを調べて、Zuke server に送る。担当者は、送った結果を見ながら、画面でポリシーを調整する |
-| `zuke run` | ポリシーの 1 回の実行を行う。`--dry-run` を付けると、写すファイルと消えるファイルの一覧と量を表示するだけで、lock を取らず、コピーの前のコマンドを実行せず、保存先を変えない |
+| `zuke scan` | 指定した directory の下の、directory ごとのファイルの数と大きさを調べて、Zuke server に送る。担当者は、送った結果を見ながら、画面でポリシーを決める |
+| `zuke run` | ポリシーの 1 回の実行を行う。`--dry-run` を付けると、写すファイルと消えるファイルの一覧と量を表示するだけで、lock を取らず、事前コマンドを実行せず、保存先を変えない |
 | `zuke snapshots` | 保存先にある時点の一覧を表示する |
 | `zuke restore` | 選んだ時点の directory かファイルを、保存先から取り出して、`--to <directory>` に戻す。戻す先は、空の directory か、まだ無い directory でなければならない。`--snapshot <time>` を省略すると、最新の時点を戻す。path を並べると、その path のファイルと、その path の directory の下だけを戻す |
 | `zuke verify` | 保存先のデータを確かめる。`--sample <percent>` を付けると、その割合のファイルを取り出して digest を照合する |
@@ -28,13 +28,13 @@
 
 ## `zuke scan`
 
-`zuke scan <directory>` は、指定した directory の下の全てのファイルをたどり、directory ごとに、ファイルの数と、大きさの合計と、直近 1 日・7 日・30 日に更新されたファイルの大きさの合計と、128 KiB より小さいファイルの数と大きさの合計を調べて、Zuke server に送る。送る形は [api.md](api.md) の「scan の結果」にある。
+`zuke scan <directory>` は、指定した directory の下の全てのファイルをたどり、directory ごとに、ファイルの数と、大きさの合計と、直近 1 日・7 日・30 日に更新されたファイルの大きさの合計と、128 KiB より小さいファイルの数と大きさの合計を調べて、Zuke server に送る。送る形は [api.md](api.md) の「scan 結果」にある。
 
 - `zuke scan` が送るのは、directory の名前、directory ごとの数と大きさ、ホストの名前である。ファイルの名前と中身は送らない。
 - `zuke scan` は、`zuke run` と同じたどり方をする。symlink をたどらず、`zuke run` が保存先に中身を置くファイルを数える。ポリシーを決める前に実行するので、実行の設定の `sources[].exclude` は使わない。
 - `zuke scan` は、全ての深さの directory を送る。`--depth <n>` を付けると、指定した directory の n 段下までの directory だけを送る。`--depth` を付けても、たどるのは全てのファイルで、送らない directory の大きさは、上の directory に含まれる。深い directory の名前を Zuke server に送りたくないときと、Zuke server が、結果が大きすぎると返したときに使う。
-- Zuke server は、直近に更新されたファイルの大きさから、1 日に変わる量を見積もる ([screens.md](screens.md) の「ポリシーの調整」)。写し始めた後は、Zuke server が、実行の結果の実際の値を表示する。
-- `zuke scan` は、送った後に、Zuke server が返した、ポリシーの調整の画面の URL を表示する。
+- Zuke server は、直近に更新されたファイルの大きさから、1 日の変更量を見積もる ([screens.md](screens.md) の「ポリシー」)。写し始めた後は、Zuke server が、実行の結果の実際の値を表示する。
+- `zuke scan` は、送った後に、Zuke server が返した、ポリシーの画面の URL を表示する。
 - 終了コードは、読めなかった directory かファイルがあると 2、送れなかったときは 1 である。
 - Zuke server のアドレスと token の渡し方は 3 つある。
 
@@ -48,11 +48,11 @@
 
 `zuke run` は、実行の開始と結果を Zuke server に送る。送る形は [api.md](api.md) の「実行の開始と結果」にある。
 
-- `zuke run` は、lock を取った後、コピーの前のコマンドを実行する前に、開始を送る。終わるときに、結果を送る。コピーの前のコマンドの失敗と、保存先に接続できない失敗も、結果として送る。
+- `zuke run` は、lock を取った後、事前コマンドを実行する前に、開始を送る。終わるときに、結果を送る。事前コマンドの失敗と、保存先に接続できない失敗も、結果として送る。
 - 同じポリシーの前の実行が終わっていなくて、何も写さなかった `zuke run` は、見送り (`status` が `skipped` の request) を 1 回だけ送る。
 - `zuke run --dry-run` と、実行の設定に `server.url` が無い `zuke run` は、何も送らない。`zuke snapshots`・`zuke restore`・`zuke verify` も、何も送らない。
 - `zuke` は、Zuke server に接続できなくても写す。送れなかったことは stderr に書き、終了コードは変えない。Zuke server が止まっている間も、backup を続けるためである。
-- `zuke` は、実行の開始と結果の response を 10 秒、scan の結果の response を 5 分待つ。接続できないとき、response が返らないとき、Zuke server が今は受け取れないと返したとき ([api.md](api.md) の「共通の決まり」) は、2 回までやり直す。
+- `zuke` は、実行の開始と結果の response を 10 秒、scan 結果の response を 5 分待つ。接続できないとき、response が返らないとき、Zuke server が今は受け取れないと返したとき ([api.md](api.md) の「共通の決まり」) は、2 回までやり直す。
 - やり直す前に待つ時間は、1 回目が 5 秒まで、2 回目が 15 秒までの、ランダムな長さである。多くのホストの `zuke` が、同じ時刻にやり直さないようにするためである。Zuke server が `Retry-After` で 60 秒以下の時間を返したときは、その時間を待つ。60 秒を超える時間を返したときは、やり直さない。
 - signal で止められた `zuke run` は、失敗の結果を送ってから終わる。送るのに使う時間は、10 秒までである。
 - `zuke run` は、送れなかった開始と結果を、ホストに残さず、後の実行で送り直さない。結果には、実行の後の保存先の状態 (大きさ、残っている snapshot) が入るので、Zuke server は、次の結果で今の状態を表示できる。結果が届かないことは、Zuke server が判定して通知する ([server.md](server.md) の「状態の判定と通知」)。
@@ -62,8 +62,8 @@
 | 種類 | 実行の設定の `type` | 例 | 置き方 |
 |---|---|---|---|
 | S3 互換のオブジェクトストレージ | `s3` | 他機関のオブジェクトストレージ、tape デバイスの前に S3 の server を置いたもの、クラウドの S3 | S3 の API で置く |
-| ssh で届く別のホストのパス | `remote` | 別の拠点のホストの directory。`zuke` が動くホストには mount されていない | ホストの `ssh` コマンドを起動し、SFTP で置く |
-| ホストに mount されたパス | `local` | `zuke` が動くホストから、普通の path として見える directory (NFS、共有ファイルシステム、別のディスク) | ファイルとして書く |
+| ssh で接続する別のホスト | `remote` | 別の拠点のホストの directory。`zuke` が動くホストには mount されていない | ホストの `ssh` コマンドを起動し、SFTP で置く |
+| ホストに mount した directory | `local` | `zuke` が動くホストから、普通の path として見える directory (NFS、共有ファイルシステム、別のディスク) | ファイルとして書く |
 
 - `zuke` が保存先に求める操作は、置く、取り出す、一覧を取る、copy する、移す、消す、の 6 つである。3 つの種類のどれにも、同じデータの形で置く。
 - copy は保存先の中で行い、中身をホストに取り出さない。S3 では server の側の copy を使い、5 GiB を超える object は multipart の copy で copy する。ssh で届く保存先と mount されたパスでは hard link を作り、hard link を作れないときは、読んで書く。

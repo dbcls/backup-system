@@ -1,7 +1,7 @@
 import fc from "fast-check"
 import { describe, expect, it } from "vitest"
 
-import { labelledPositions, sizeScale } from "./chart-scale"
+import { labelledPositions, sizeScale, spreadApart } from "./chart-scale"
 
 const KIB = 1024
 const TIB = 1024 ** 4
@@ -78,6 +78,51 @@ describe("labelledPositions", () => {
         expect(Number.isInteger(position)).toBe(true)
         if (index > 0) expect(position).toBeGreaterThan(found[index - 1] ?? 0)
       })
+    }))
+  })
+})
+
+describe("spreadApart", () => {
+  it.each([
+    [[], 10, []],
+    [[50], 10, [50]],
+    [[-5], 10, [0]],
+    [[500], 10, [100]],
+    [[50, 50], 10, [50, 60]],
+    [[100, 100], 10, [90, 100]],
+    [[60, 20, 61], 10, [60, 20, 70]],
+    [[5, 5, 5], 100, [0, 50, 100]],
+  ])("moves %j with a gap of %d to %j", (places, gap, expected) => {
+    expect(spreadApart(places, gap, 0, 100)).toStrictEqual(expected)
+  })
+
+  const places = fc.array(fc.double({ min: -100, max: 400, noNaN: true }), { maxLength: 12 })
+  const gap = fc.double({ min: 0, max: 60, noNaN: true })
+
+  it("keeps the order and the bounds, with neighbors a gap apart, or spread evenly when the room is short", () => {
+    fc.assert(fc.property(places, gap, (from, apart) => {
+      const before = [...from]
+      const moved = spreadApart(from, apart, 0, 250)
+      const order = from.map((_, index) => index).sort((a, b) => (from[a] ?? 0) - (from[b] ?? 0) || a - b)
+      const sorted = order.map((index) => moved[index] ?? Number.NaN)
+      const step = from.length > 1 ? Math.min(apart, 250 / (from.length - 1)) : apart
+
+      expect(from).toStrictEqual(before)
+      expect(moved).toHaveLength(from.length)
+      for (const place of moved) {
+        expect(place).toBeGreaterThanOrEqual(-1e-9)
+        expect(place).toBeLessThanOrEqual(250 + 1e-9)
+      }
+      sorted.slice(1).forEach((place, index) => {
+        expect(place - (sorted[index] ?? 0)).toBeGreaterThanOrEqual(step - 1e-9)
+      })
+    }), { numRuns: 1000 })
+  })
+
+  it("leaves places that are apart already where they are", () => {
+    const apart = fc.array(fc.integer({ min: 10, max: 30 }), { maxLength: 8 }).map((gaps) => gaps.reduce<number[]>((found, one) => [...found, (found.at(-1) ?? -10) + one], []))
+    fc.assert(fc.property(apart.chain((from) => fc.shuffledSubarray(from, { minLength: from.length })), (from) => {
+      expect(spreadApart(from, 10, 0, 250)).toStrictEqual(from)
     }))
   })
 })
